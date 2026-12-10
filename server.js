@@ -1,0 +1,226 @@
+"use strict";
+
+const http = require("http");
+const fs = require("fs");
+const fsp = require("fs/promises");
+const path = require("path");
+const { randomUUID } = require("crypto");
+
+const PORT = Number(process.env.PORT || 43871);
+const DATA_PATH = process.env.DATA_PATH || path.join(__dirname, "data", "tempo.json");
+const PUBLIC_DIR = path.join(__dirname, "public");
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".txt": "text/plain; charset=utf-8",
+};
+
+function nowISO() {
+  return new Date().toISOString();
+}
+
+function emptyDB() {
+  return {
+    version: 2,
+    entries: [],
+    activeTimer: null,
+    library: { general: [], specific: [], tags: [] },
+    createdAt: nowISO(),
+    updatedAt: nowISO(),
+  };
+}
+
+function isObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function normalizeDB(raw) {
+  const base = emptyDB();
+  if (!isObject(raw)) return base;
+
+  const db = {
+    version: 2,
+    entries: Array.isArray(raw.entries) ? raw.entries : [],
+    activeTimer: isObject(raw.activeTimer) ? raw.activeTimer : null,
+    library: isObject(raw.library) ? raw.library : { general: [], specific: [], tags: [] },
+    createdAt: typeof raw.createdAt === "string" ? raw.createdAt : base.createdAt,
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : base.updatedAt,
+  };
+
+  if (!Array.isArray(db.library.general)) db.library.general = [];
+  if (!Array.isArray(db.library.specific)) db.library.specific = [];
+  if (!Array.isArray(db.library.tags)) db.library.tags = [];
+
+  // Keep entries/timer as-is structurally; frontend owns detailed normalization.
+  // But ensure basic types to avoid broken files.
+  db.entries = db.entries.filter(isObject);
+  if (db.activeTimer && !isObject(db.activeTimer)) db.activeTimer = null;
+
+  return db;
+}
+
+async function ensureDataFile() {
+  await fsp.mkdir(path.dirname(DATA_PATH), { recursive: true });
+  try {
+    await fsp.access(DATA_PATH, fs.constants.F_OK);
+  } catch {
+    await atomicWrite(DATA_PATH, JSON.stringify(emptyDB(), null, 2));
+  }
+}
+
+async function readDB() {
+  await ensureDataFile();
+  try {
+    const raw = await fsp.readFile(DATA_PATH, "utf8");
+    return normalizeDB(JSON.parse(raw));
+  } catch (error) {
+    // If file is corrupt, preserve a backup and start fresh.
+    const backup = `${DATA_PATH}.corrupt-${Date.now()}`;
+    try {
+      await fsp.copyFile(DATA_PATH, backup);
+    } catch {}
+    const fresh = emptyDB();
+    await atomicWrite(DATA_PATH, JSON.stringify(fresh, null, 2));
+    return fresh;
+  }
+}
+
+async function atomicWrite(filePath, content) {
+  const dir = path.dirname(filePath);
+  const tmp = path.join(dir, `.${path.basename(filePath)}.${randomUUID()}.tmp`);
+  await fsp.writeFile(tmp, content, "utf8");
+  await fsp.rename(tmp, filePath);
+}
+
+function sendJSON(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body),
+    "Cache-Control": "no-store",
+  });
+  res.end(body);
+}
+
+function sendText(res, status, text) {
+  res.writeHead(status, {
+    "Content-Type": "text/plain; charset=utf-8",
+    "Content-Length": Buffer.byteLength(text),
+    "Cache-Control": "no-store",
+  });
+  res.end(text);
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let total = 0;
+
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > MAX_BODY_BYTES) {
+      const error = new Error("Payload too large");
+      error.status = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function safeStaticPath(urlPath) {
+  const decoded = decodeURIComponent(urlPath.split("?")[0]);
+  const relative = decoded === "/" ? "/index.html" : decoded;
+  const resolved = path.resolve(PUBLIC_DIR, `.${relative}`);
+  if (!resolved.startsWith(PUBLIC_DIR + path.sep) && resolved !== PUBLIC_DIR) return null;
+  return resolved;
+}
+
+async function serveStatic(req, res) {
+  const filePath = safeStaticPath(req.url || "/");
+  if (!filePath) return sendText(res, 403, "Forbidden");
+
+  let target = filePath;
+  try {
+    const stat = await fsp.stat(target);
+    if (stat.isDirectory()) target = path.join(target, "index.html");
+  } catch {
+    return sendText(res, 404, "Not found");
+  }
+
+  try {
+    const data = await fsp.readFile(target);
+    const ext = path.extname(target).toLowerCase();
+    res.writeHead(200, {
+      "Content-Type": MIME[ext] || "application/octet-stream",
+      "Content-Length": data.length,
+      "Cache-Control": ext === ".html" ? "no-store" : "public, max-age=3600",
+    });
+    res.end(data);
+  } catch {
+    return sendText(res, 404, "Not found");
+  }
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+
+  try {
+    if (req.method === "GET" && url.pathname === "/api/health") {
+      return sendJSON(res, 200, { ok: true });
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/db") {
+      const db = await readDB();
+      return sendJSON(res, 200, db);
+    }
+
+    if (req.method === "PUT" && url.pathname === "/api/db") {
+      const raw = await readBody(req);
+      let parsed;
+      try {
+        parsed = JSON.parse(raw || "{}");
+      } catch {
+        return sendJSON(res, 400, { error: "JSON inválido." });
+      }
+
+      const db = normalizeDB(parsed);
+      if (!db.updatedAt) db.updatedAt = nowISO();
+      await ensureDataFile();
+      await atomicWrite(DATA_PATH, JSON.stringify(db, null, 2));
+      return sendJSON(res, 200, { ok: true, updatedAt: db.updatedAt });
+    }
+
+    if (url.pathname.startsWith("/api/")) {
+      return sendJSON(res, 404, { error: "Not found" });
+    }
+
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      return sendText(res, 405, "Method not allowed");
+    }
+
+    return serveStatic(req, res);
+  } catch (error) {
+    const status = error.status || 500;
+    return sendJSON(res, status, { error: error.message || "Server error" });
+  }
+});
+
+ensureDataFile()
+  .then(() => {
+    server.listen(PORT, "0.0.0.0", () => {
+      console.log(`Tempo running on http://localhost:${PORT}`);
+      console.log(`Data file: ${DATA_PATH}`);
+    });
+  })
+  .catch((error) => {
+    console.error("Failed to start server:", error);
+    process.exit(1);
+  });

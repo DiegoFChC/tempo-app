@@ -1,0 +1,9 @@
+{
+  "name": "tempo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tempo time tracker - frontend + Node backend",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

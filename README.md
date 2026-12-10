@@ -1,0 +1,100 @@
+# Tempo — registro de tiempo personal
+
+Clon minimalista de Clockify en modo oscuro. El frontend sigue siendo HTML, CSS y JavaScript puro; ahora corre junto a un backend Node.js muy pequeño que guarda todo en un archivo JSON persistente.
+
+## Ejecutar (un contenedor)
+
+Requiere Docker con Compose:
+
+```bash
+docker compose up -d
+```
+
+Luego abre <http://localhost:43871>.
+
+Para detenerlo:
+
+```bash
+docker compose down
+```
+
+Los datos **no se pierden** al detener, reiniciar o recrear el contenedor: viven en el volumen `tempo-data`, montado en `/data/tempo.json` dentro del contenedor.
+
+### Ejecutar sin Docker
+
+También puedes correrlo directamente con Node 18+:
+
+```bash
+npm start
+```
+
+Abre <http://localhost:43871>. En este modo el archivo es `./data/tempo.json`.
+
+## ¿JSON o base de datos?
+
+Para un uso personal mantengo **JSON como base de datos**:
+
+- es exactamente el mismo formato que descarga/importa la app;
+- no hay dependencias ni migraciones;
+- con un solo archivo en un volumen es fácil copiarlo, respaldarlo o moverlo;
+- escrituras atómicas (temporal + rename) para no corromperlo si se corta la energía.
+
+SQLite sería útil si fueran muchos usuarios o consultas complejas; aquí no aporta lo suficiente.
+
+## Importar tus datos actuales
+
+1. Corre el contenedor y abre <http://localhost:43871>.
+2. Pulsa **Importar** en la barra lateral.
+3. Selecciona tu JSON guardado.
+4. Tempo combina entradas y temas con los actuales. Si una entrada tiene el mismo `id`, se conserva la más reciente.
+
+También puedes **Descargar JSON** cuando quieras: es el mismo documento que usa el backend.
+
+## Funcionalidades
+
+- Entradas con fecha, inicio, fin, duración calculada, tema general, tema específico, descripción y **etiquetas opcionales** (palabras clave separadas por comas).
+- Cronómetro en vivo.
+- Totales por día, total de hoy, semana actual y media diaria.
+- Distribución por temas.
+- Búsqueda y filtros por texto, tema y periodo (Hoy, 7 días, 30 días, Todo).
+- Etiquetas opcionales por entrada: se muestran como palabras clave en una fila aparte de la card, no junto a los temas principales.
+- Biblioteca de temas y etiquetas: guardar, renombrar, eliminar, vaciar y reutilizar. Las etiquetas se guardan por separado y puedes aplicar varias a la vez con un clic.
+- Reutilizar una entrada mantiene su fecha original.
+- Editar y eliminar entradas.
+- Guardado automático en servidor; se recarga al volver a la pestaña.
+- Atajos: `Ctrl/Cmd + Enter` guarda entrada, `Enter` en un tema o etiqueta lo guarda en la biblioteca, `Ctrl/Cmd + K` enfoca búsqueda.
+
+## Estructura
+
+```
+clockify-clone/
+├── Dockerfile
+├── docker-compose.yml
+├── .dockerignore
+├── server.js              # servidor HTTP + API /api/db
+├── package.json
+├── data/                  # JSON local cuando corres sin Docker
+├── public/
+│   ├── index.html
+│   ├── css/
+│   └── js/
+└── README.md
+```
+
+## API
+
+- `GET /api/health` → `{ "ok": true }`
+- `GET /api/db` → documento JSON completo
+- `PUT /api/db` → guarda el documento completo; responde `{ "ok": true, "updatedAt": "..." }`
+
+El frontend usa esos endpoints como única fuente de verdad. Ya no depende de `localStorage` ni de vincular un archivo con el navegador, así que desaparece el problema del watcher/Live Server recargando la página.
+
+## Respaldo manual
+
+El volumen se puede respaldar directamente:
+
+```bash
+docker compose exec tempo cat /data/tempo.json > tempo-backup.json
+```
+
+O desde la app con **Descargar JSON**.

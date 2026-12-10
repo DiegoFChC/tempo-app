@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tempo — Registro de tiempo</title>
+  <meta name="description" content="Registro personal de tiempo: tareas, temas, descripciones y totales diarios. Dark mode minimalista.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%238b7cf6'/%3E%3Ccircle cx='16' cy='17' r='8' fill='none' stroke='%23fff' stroke-width='2' opacity='.85'/%3E%3Cpath d='M16 12v5l3 2' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/components.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand__mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <circle cx="16" cy="17" r="9.5" stroke="currentColor" stroke-width="2" opacity=".55"/>
+            <path d="M16 11v6.2l4 2.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M12.5 3.5h7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="16" cy="17" r="1.7" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="brand__text">
+          <strong>Tempo</strong>
+          <span>registro de tiempo</span>
+        </div>
+      </div>
+
+      <section class="today-card" aria-label="Resumen de hoy">
+        <div class="today-card__head">
+          <span class="eyebrow">Hoy</span>
+          <span class="today-card__date" id="sideDate">—</span>
+        </div>
+        <strong class="today-card__value" id="statToday">0 min</strong>
+        <span class="today-card__meta" id="statTodayMeta">Sin registros todavía</span>
+        <div class="today-card__rows">
+          <div><span>Esta semana</span><strong id="statWeek">0 min</strong></div>
+          <div title="Promedio de los días con registros"><span>Media por día</span><strong id="statAvg">—</strong></div>
+        </div>
+      </section>
+
+      <section class="themes" aria-label="Distribución por temas">
+        <div class="section-head">
+          <h2>Temas</h2>
+          <span class="section-head__hint" id="themeRange">Hoy</span>
+        </div>
+        <div class="theme-list" id="themeBreakdown"></div>
+      </section>
+
+      <div class="sidebar__foot">
+        <div class="data-actions">
+          <button type="button" class="btn btn--soft btn--sm" id="exportBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+            Exportar
+          </button>
+          <button type="button" class="btn btn--soft btn--sm" id="importBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></svg>
+            Importar
+          </button>
+        </div>
+        <div class="file-sync">
+          <button type="button" class="btn btn--soft btn--sm file-sync__btn" id="fileSyncBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v5h.582m14.356 2A8.001 8.001 0 0 0 4.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 0 1-13.357 2m13.357-2H15"/></svg>
+            <span id="fileSyncLabel">Datos en servidor</span>
+          </button>
+          <p class="file-sync__status" id="fileSyncStatus">Conectando con el servidor…</p>
+        </div>
+        <p class="save-note"><span class="save-dot" aria-hidden="true"></span><span id="saveNote">Guardado automático en servidor</span></p>
+        <button type="button" class="link-danger" id="wipeBtn">Borrar registros</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar__heading">
+          <p class="eyebrow" id="headerDate">—</p>
+          <h1>Tu registro</h1>
+        </div>
+        <div class="topbar__side">
+          <div class="clock" aria-label="Hora actual">
+            <span id="liveClock">--:--</span><span class="clock__sec" id="liveSeconds">:--</span>
+          </div>
+        </div>
+      </header>
+
+      <section class="running" id="runningBar" hidden aria-live="polite">
+        <span class="running__pulse" aria-hidden="true"></span>
+        <div class="running__info">
+          <strong id="runningTitle">Sin tema</strong>
+          <span id="runningSince">En curso</span>
+        </div>
+        <span class="running__time" id="runningElapsed">00:00:00</span>
+        <div class="running__actions">
+          <button type="button" class="btn btn--ghost btn--sm" id="cancelTimerBtn">Descartar</button>
+          <button type="button" class="btn btn--primary btn--sm" id="stopTimerBtn">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            Detener
+          </button>
+        </div>
+      </section>
+
+      <section class="composer card" aria-labelledby="composerTitle">
+        <div class="composer__head">
+          <div>
+            <h2 id="composerTitle">Registrar tiempo</h2>
+            <p>Añade una entrada manual o pon el cronómetro en marcha.</p>
+          </div>
+          <div class="composer__tools">
+            <button type="button" class="btn btn--soft btn--sm" id="libraryBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 5.5v15"/><path d="M8 7h8M8 11h6"/></svg>
+              Biblioteca
+            </button>
+            <span class="kbd-hint" aria-hidden="true"><kbd>Ctrl</kbd><span>+</span><kbd>Enter</kbd></span>
+          </div>
+        </div>
+
+        <form id="entryForm" novalidate>
+          <div class="form-grid form-grid--time">
+            <label class="field field--date">
+              <span class="field__label">Fecha</span>
+              <input class="input" type="date" id="fDate" required>
+            </label>
+            <label class="field">
+              <span class="field__label">Inicio</span>
+              <input class="input" type="time" id="fStart" step="60" required>
+            </label>
+            <label class="field">
+              <span class="field__label">Fin</span>
+              <input class="input" type="time" id="fEnd" step="60">
+            </label>
+            <div class="field field--static">
+              <span class="field__label">Duración</span>
+              <div class="duration-badge" id="durationPreview">—</div>
+            </div>
+          </div>
+
+          <div class="form-grid form-grid--themes">
+            <div class="field">
+              <div class="field__head">
+                <label class="field__label" for="fGeneral">Tema general</label>
+                <button type="button" class="theme-save" data-save-theme="general" data-input="fGeneral">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                  <span>Guardar</span>
+                </button>
+              </div>
+              <input class="input" type="text" id="fGeneral" list="generalThemes" placeholder="Trabajo, Personal…" maxlength="80" autocomplete="off">
+              <div class="quick-chips" id="generalQuick" role="group" aria-label="Temas generales guardados" hidden></div>
+            </div>
+            <div class="field">
+              <div class="field__head">
+                <label class="field__label" for="fSpecific">Tema específico</label>
+                <button type="button" class="theme-save" data-save-theme="specific" data-input="fSpecific">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                  <span>Guardar</span>
+                </button>
+              </div>
+              <input class="input" type="text" id="fSpecific" list="specificThemes" placeholder="Diseño, Reunión…" maxlength="80" autocomplete="off">
+              <div class="quick-chips" id="specificQuick" role="group" aria-label="Temas específicos guardados" hidden></div>
+            </div>
+          </div>
+
+          <label class="field">
+            <span class="field__label">Descripción <span class="field__optional">opcional</span></span>
+            <textarea class="input textarea" id="fDescription" rows="2" maxlength="500" placeholder="¿En qué trabajaste?"></textarea>
+          </label>
+
+          <div class="field">
+            <div class="field__head">
+              <label class="field__label" for="fTags">Etiquetas <span class="field__optional">opcional</span></label>
+              <button type="button" class="theme-save" data-save-theme="tags" data-input="fTags">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                <span>Guardar</span>
+              </button>
+            </div>
+            <input class="input" type="text" id="fTags" maxlength="200" placeholder="Palabras clave separadas por comas" autocomplete="off">
+            <div class="quick-chips" id="tagsQuick" role="group" aria-label="Etiquetas guardadas" hidden></div>
+          </div>
+
+          <div class="composer__foot">
+            <p class="form-error" id="formError" role="alert"></p>
+            <div class="composer__actions">
+              <button type="button" class="btn btn--ghost" id="startTimerBtn">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+                Iniciar temporizador
+              </button>
+              <button type="submit" class="btn btn--primary" id="saveEntryBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                Guardar entrada
+              </button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <section class="filters" aria-label="Filtros del registro">
+        <div class="search">
+          <svg class="search__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="search__input" id="searchInput" type="search" placeholder="Buscar por tema o descripción…" autocomplete="off" aria-label="Buscar entradas">
+        </div>
+        <div class="chips" id="rangeChips" role="group" aria-label="Periodo">
+          <button type="button" class="chip is-active" data-range="today" aria-pressed="true">Hoy</button>
+          <button type="button" class="chip" data-range="7d" aria-pressed="false">7 días</button>
+          <button type="button" class="chip" data-range="30d" aria-pressed="false">30 días</button>
+          <button type="button" class="chip" data-range="all" aria-pressed="false">Todo</button>
+        </div>
+        <label class="select-wrap">
+          <select id="themeFilter" class="select" aria-label="Filtrar por tema general"></select>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </label>
+      </section>
+
+      <section class="log" aria-labelledby="logTitle">
+        <div class="log__head">
+          <div class="log__head-left">
+            <h2 id="logTitle">Registro</h2>
+            <span class="log__meta" id="logMeta">0 entradas · 0 min</span>
+          </div>
+          <label class="toggle" title="Agrupa visualmente las tareas iguales dentro de cada día">
+            <input type="checkbox" id="groupSameToggle">
+            <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span>
+            <span class="toggle__label">Agrupar iguales</span>
+          </label>
+        </div>
+        <div id="dayList" class="day-list"></div>
+      </section>
+
+      <footer class="main-foot">
+        <span>Datos guardados en el servidor (volumen Docker).</span>
+        <span class="main-foot__dot" aria-hidden="true"></span>
+        <button type="button" class="link" id="exportFootBtn">Descargar copia de seguridad</button>
+      </footer>
+    </main>
+  </div>
+
+  <datalist id="generalThemes"></datalist>
+  <datalist id="specificThemes"></datalist>
+  <input type="file" id="importFile" accept="application/json,.json" hidden>
+
+  <dialog id="editDialog" class="dialog">
+    <form id="editForm" novalidate>
+      <header class="dialog__head">
+        <div>
+          <h2>Editar entrada</h2>
+          <p>Ajusta los detalles del registro.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+
+      <div class="dialog__body">
+        <div class="form-grid form-grid--time">
+          <label class="field field--date">
+            <span class="field__label">Fecha</span>
+            <input class="input" type="date" id="eDate" required>
+          </label>
+          <label class="field">
+            <span class="field__label">Inicio</span>
+            <input class="input" type="time" id="eStart" step="60" required>
+          </label>
+          <label class="field">
+            <span class="field__label">Fin</span>
+            <input class="input" type="time" id="eEnd" step="60">
+          </label>
+          <div class="field field--static">
+            <span class="field__label">Duración</span>
+            <div class="duration-badge" id="eDuration">—</div>
+          </div>
+        </div>
+
+        <div class="form-grid form-grid--themes">
+          <label class="field">
+            <span class="field__label">Tema general</span>
+            <input class="input" type="text" id="eGeneral" list="generalThemes" maxlength="80" autocomplete="off">
+          </label>
+          <label class="field">
+            <span class="field__label">Tema específico</span>
+            <input class="input" type="text" id="eSpecific" list="specificThemes" maxlength="80" autocomplete="off">
+          </label>
+        </div>
+
+        <label class="field">
+          <span class="field__label">Descripción <span class="field__optional">opcional</span></span>
+          <textarea class="input textarea" id="eDescription" rows="3" maxlength="500"></textarea>
+        </label>
+
+        <label class="field">
+          <span class="field__label">Etiquetas <span class="field__optional">opcional</span></span>
+          <input class="input" type="text" id="eTags" maxlength="200" placeholder="Palabras clave separadas por comas" autocomplete="off">
+        </label>
+
+        <p class="form-error" id="editError" role="alert"></p>
+      </div>
+
+      <footer class="dialog__foot">
+        <button type="button" class="btn btn--danger-ghost" id="deleteEntryBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg>
+          Eliminar
+        </button>
+        <div class="dialog__actions">
+          <button type="button" class="btn btn--ghost" data-close-dialog>Cancelar</button>
+          <button type="submit" class="btn btn--primary">Guardar cambios</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="libraryDialog" class="dialog dialog--library">
+    <header class="dialog__head">
+      <div>
+        <h2>Biblioteca de temas y etiquetas</h2>
+        <p>Guarda los temas y las etiquetas que repites y elígelos con un clic al registrar tiempo.</p>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+
+    <div class="dialog__body">
+      <section class="library-group" data-theme-type="general">
+        <header class="library-group__head">
+          <h3>Temas generales</h3>
+          <span class="library-group__count" id="generalLibraryCount">0 guardados</span>
+        </header>
+        <form class="library-add" data-library-form="general">
+          <input class="input" type="text" id="generalLibraryInput" maxlength="80" placeholder="Añadir tema general…" autocomplete="off" aria-label="Nuevo tema general">
+          <button type="submit" class="btn btn--soft btn--sm">Añadir</button>
+        </form>
+        <div class="library-list" id="generalLibraryList"></div>
+        <div class="library-group__foot">
+          <button type="button" class="link" data-add-used="general">Añadir los usados en el registro</button>
+        </div>
+      </section>
+
+      <section class="library-group" data-theme-type="specific">
+        <header class="library-group__head">
+          <h3>Temas específicos</h3>
+          <span class="library-group__count" id="specificLibraryCount">0 guardados</span>
+        </header>
+        <form class="library-add" data-library-form="specific">
+          <input class="input" type="text" id="specificLibraryInput" maxlength="80" placeholder="Añadir tema específico…" autocomplete="off" aria-label="Nuevo tema específico">
+          <button type="submit" class="btn btn--soft btn--sm">Añadir</button>
+        </form>
+        <div class="library-list" id="specificLibraryList"></div>
+        <div class="library-group__foot">
+          <button type="button" class="link" data-add-used="specific">Añadir los usados en el registro</button>
+        </div>
+      </section>
+
+      <section class="library-group" data-theme-type="tags">
+        <header class="library-group__head">
+          <h3>Etiquetas opcionales</h3>
+          <span class="library-group__count" id="tagsLibraryCount">0 guardadas</span>
+        </header>
+        <form class="library-add" data-library-form="tags">
+          <input class="input" type="text" id="tagsLibraryInput" maxlength="600" placeholder="Añadir etiquetas separadas por comas…" autocomplete="off" aria-label="Nuevas etiquetas">
+          <button type="submit" class="btn btn--soft btn--sm">Añadir</button>
+        </form>
+        <div class="library-list" id="tagsLibraryList"></div>
+        <div class="library-group__foot">
+          <button type="button" class="link" data-add-used="tags">Añadir las usadas en el registro</button>
+        </div>
+      </section>
+    </div>
+
+    <footer class="dialog__foot">
+      <button type="button" class="btn btn--danger-ghost" id="clearLibraryBtn">Vaciar biblioteca</button>
+      <div class="dialog__actions">
+        <button type="button" class="btn btn--ghost" data-close-dialog>Cerrar</button>
+      </div>
+    </footer>
+  </dialog>
+
+  <dialog id="exportDialog" class="dialog dialog--sm">
+    <header class="dialog__head">
+      <div>
+        <h2>Exportar datos</h2>
+        <p>Descarga una copia de tu registro en el formato que prefieras.</p>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+
+    <div class="dialog__body">
+      <div class="export-options">
+        <button type="button" class="export-option" data-export="json">
+          <span class="export-option__icon" aria-hidden="true">{ }</span>
+          <span class="export-option__body">
+            <strong>JSON</strong>
+            <span>Copia de seguridad completa (para importar después).</span>
+          </span>
+        </button>
+        <button type="button" class="export-option" data-export="csv">
+          <span class="export-option__icon" aria-hidden="true">CSV</span>
+          <span class="export-option__body">
+            <strong>CSV (Excel)</strong>
+            <span>Tabla compatible con Excel y Hojas de cálculo.</span>
+          </span>
+        </button>
+        <button type="button" class="export-option" data-export="xlsx">
+          <span class="export-option__icon" aria-hidden="true">XLS</span>
+          <span class="export-option__body">
+            <strong>Excel (.xlsx)</strong>
+            <span>Libro de Excel con tus entradas.</span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="themeDialog" class="dialog dialog--sm">
+    <form id="themeForm" novalidate>
+      <header class="dialog__head">
+        <div>
+          <h2 id="themeDialogTitle">Editar etiqueta</h2>
+          <p id="themeDialogMessage">Cambia el nombre de la etiqueta guardada.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+
+      <div class="dialog__body">
+        <label class="field">
+          <span class="field__label" id="themeDialogLabel">Nombre de la etiqueta</span>
+          <input class="input" type="text" id="themeNameInput" maxlength="80" autocomplete="off" required>
+        </label>
+        <p class="form-error" id="themeDialogError" role="alert"></p>
+      </div>
+
+      <footer class="dialog__foot dialog__foot--end">
+        <div class="dialog__actions">
+          <button type="button" class="btn btn--ghost" data-close-dialog>Cancelar</button>
+          <button type="submit" class="btn btn--primary">Guardar cambios</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="confirmDialog" class="dialog dialog--sm">
+    <div class="dialog__head">
+      <div>
+        <h2 id="confirmTitle">Confirmar</h2>
+        <p id="confirmMessage"></p>
+      </div>
+    </div>
+    <footer class="dialog__foot dialog__foot--end">
+      <div class="dialog__actions">
+        <button type="button" class="btn btn--ghost" id="confirmCancel">Cancelar</button>
+        <button type="button" class="btn btn--primary" id="confirmOk">Confirmar</button>
+      </div>
+    </footer>
+  </dialog>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script defer src="js/utils.js"></script>
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/state.js"></script>
+  <script defer src="js/timer.js"></script>
+  <script defer src="js/render.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>

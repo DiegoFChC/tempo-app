@@ -1,0 +1,16 @@
+services:
+  tempo:
+    build: .
+    container_name: tempo
+    restart: unless-stopped
+    ports:
+      - "43871:43871"
+    environment:
+      PORT: 43871
+      DATA_PATH: /data/tempo.json
+    volumes:
+      - tempo-data:/data
+
+volumes:
+  tempo-data:
+    name: tempo-data
