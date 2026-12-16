@@ -8,8 +8,18 @@
   const App = global.Tempo;
   const U = App.Utils;
   const Store = App.Storage;
+  const C = App.Schedule;
 
   const GROUP_PREF_KEY = "tempo.groupSameDay";
+  const GOAL_PREF_KEY = "tempo.goalHours";
+
+  function loadGoalPref() {
+    try {
+      return Number(localStorage.getItem(GOAL_PREF_KEY)) || 8;
+    } catch {
+      return 8;
+    }
+  }
 
   function loadGroupPref() {
     try {
@@ -27,6 +37,7 @@
       range: "today",
     },
     groupSameDay: loadGroupPref(),
+    goalHours: loadGoalPref(),
     expandedGroups: new Set(),
     lastSavedAt: null,
     storageAvailable: true,
@@ -35,18 +46,34 @@
   const subscribers = new Set();
 
   let saveSeq = 0;
+  let pendingSaves = 0;
+  let loaded = false;
+  let undoPoint = null;
 
   async function init() {
     state.storageAvailable = true;
     state.db = await Store.load();
     state.storageAvailable = Store.isAvailable();
+    loaded = state.storageAvailable;
     state.lastSavedAt = state.db.updatedAt ? new Date(state.db.updatedAt) : null;
   }
 
   async function reload() {
+    const seq = saveSeq;
+    if (pendingSaves) return;
     const db = await Store.load();
-    state.db = db;
+    // Si se guardó algo mientras tanto, esta respuesta ya es vieja.
+    if (seq !== saveSeq) return;
+
     state.storageAvailable = Store.isAvailable();
+    if (!state.storageAvailable) {
+      // Sin servidor, load() devuelve una base vacía: no debe reemplazar los datos.
+      emit();
+      return;
+    }
+
+    loaded = true;
+    state.db = db;
     state.lastSavedAt = state.db.updatedAt ? new Date(state.db.updatedAt) : null;
     emit();
   }
@@ -64,11 +91,15 @@
 
   async function commit() {
     state.db.updatedAt = new Date().toISOString();
+    state.db.entries = C.rebuild(state.db.entries, state.db.blocks);
     const thisSave = ++saveSeq;
     const snapshot = JSON.parse(JSON.stringify(state.db));
     emit();
 
-    const result = await Store.save(snapshot);
+    // Si nunca se pudo leer el servidor, guardar borraría lo que hay en él.
+    pendingSaves += 1;
+    const result = loaded ? await Store.save(snapshot) : { ok: false, reason: "not-loaded" };
+    pendingSaves -= 1;
     if (thisSave !== saveSeq) return result;
 
     state.storageAvailable = Store.isAvailable();
@@ -430,7 +461,7 @@
     let entriesUpdated = 0;
 
     if (type === "tags") {
-      for (const entry of state.db.entries) {
+      for (const entry of state.db.entries.concat(state.db.blocks)) {
         if (!Array.isArray(entry.tags)) continue;
         let changed = false;
         const seen = new Set();
@@ -446,7 +477,7 @@
         if (changed) {
           entry.tags = next;
           entry.updatedAt = new Date().toISOString();
-          entriesUpdated += 1;
+          if (!entry.lunch) entriesUpdated += 1;
         }
       }
       if (state.db.activeTimer && Array.isArray(state.db.activeTimer.tags)) {
@@ -465,11 +496,11 @@
     } else {
       const field = type === "general" ? "generalTheme" : "specificTheme";
 
-      for (const entry of state.db.entries) {
+      for (const entry of state.db.entries.concat(state.db.blocks)) {
         if (themeKey(entry[field]) === fromKey) {
           entry[field] = to;
           entry.updatedAt = new Date().toISOString();
-          entriesUpdated += 1;
+          if (!entry.lunch) entriesUpdated += 1;
         }
       }
 
@@ -589,53 +620,148 @@
     return state.db.entries.find((entry) => entry.id === id) || null;
   }
 
-  function addEntry(payload) {
-    const now = new Date().toISOString();
-    const entry = Store.normalizeEntry({
-      ...payload,
-      id: U.uid(),
-      createdAt: now,
-      updatedAt: now,
-    });
+  function getBlock(id) {
+    return state.db.blocks.find((block) => block.id === id) || null;
+  }
 
+  // Lo que el usuario edita: el bloque completo si la entrada es una de sus partes.
+  function getItem(id) {
+    const entry = getEntry(id);
+    const block = getBlock(entry && entry.blockId ? entry.blockId : id);
+    if (block) return { ...block, flexible: true };
     if (!entry) return null;
-
-    state.db.entries.push(entry);
-    commit();
-    return entry;
+    return { ...entry, end: U.endTime(entry.start, entry.durationSec), flexible: false };
   }
 
-  function updateEntry(id, payload) {
-    const index = state.db.entries.findIndex((entry) => entry.id === id);
-    if (index === -1) return null;
+  // Aplica elementos (entradas fijas o bloques) sin tocar el estado.
+  function applyItems(items, replaceId) {
+    const now = new Date().toISOString();
+    const previous = replaceId ? getItem(replaceId) : null;
+    const keep = (item) => !previous || item.id !== previous.id;
+    const entries = state.db.entries.filter((entry) => entry.blockId || keep(entry));
+    const blocks = state.db.blocks.filter(keep);
+    const ids = new Set();
 
-    const previous = state.db.entries[index];
-    const updated = Store.normalizeEntry({
-      ...previous,
-      ...payload,
-      id: previous.id,
-      createdAt: previous.createdAt,
-      updatedAt: new Date().toISOString(),
-    });
+    for (const item of items) {
+      const base = {
+        ...item,
+        id: previous ? previous.id : U.uid(),
+        createdAt: previous ? previous.createdAt : now,
+        updatedAt: now,
+        blockId: undefined,
+      };
+      const record = item.flexible ? Store.normalizeBlock(base) : Store.normalizeEntry(base);
+      if (!record) return null;
+      (item.flexible ? blocks : entries).push(record);
+      ids.add(record.id);
+    }
 
-    if (!updated) return null;
-
-    state.db.entries[index] = updated;
-    commit();
-    return updated;
+    // Las partes del bloque reemplazado no deben sobrevivir como entradas sueltas.
+    const live = entries.filter((entry) => !(previous && entry.blockId === previous.id));
+    return { entries: C.rebuild(live, blocks), blocks, ids };
   }
 
-  function deleteEntry(id) {
-    const index = state.db.entries.findIndex((entry) => entry.id === id);
-    if (index === -1) return false;
+  function belongsTo(entry, ids) {
+    return ids.has(entry.blockId || entry.id);
+  }
 
-    state.db.entries.splice(index, 1);
+  // Resultado de guardar, para la vista previa: partes nuevas, cruces y bloques que cambian.
+  function simulate(items, replaceId) {
+    const next = applyItems(items, replaceId);
+    if (!next) return null;
+
+    const signature = (entries, id) =>
+      entries
+        .filter((entry) => entry.blockId === id)
+        .map((entry) => `${entry.start}/${entry.durationSec}`)
+        .join();
+
+    return {
+      ...next,
+      own: next.entries.filter((entry) => belongsTo(entry, next.ids)),
+      conflicts: C.conflicts(next.entries).filter((pair) =>
+        pair.some((entry) => belongsTo(entry, next.ids))
+      ),
+      adjusted: next.blocks.filter(
+        (block) =>
+          !next.ids.has(block.id) &&
+          signature(next.entries, block.id) !== signature(state.db.entries, block.id)
+      ),
+    };
+  }
+
+  function replaceRecords(entries, blocks) {
+    const before = { entries: state.db.entries, blocks: state.db.blocks };
+    state.db.entries = entries;
+    state.db.blocks = blocks;
     commit();
+    undoPoint = { ...before, stamp: state.db.updatedAt };
+  }
+
+  // Guarda en una sola operación. Con replaceId, sustituye ese elemento.
+  function saveItems(items, replaceId) {
+    const result = simulate(items, replaceId);
+    if (!result) return null;
+    replaceRecords(result.entries, result.blocks);
+    return result;
+  }
+
+  function deleteItem(id) {
+    const item = getItem(id);
+    if (!item) return false;
+    const next = applyItems([], id);
+    replaceRecords(next.entries, next.blocks);
+    return true;
+  }
+
+  // Solo deshace si nada cambió después (ni aquí ni en otra pestaña).
+  function undo() {
+    if (!undoPoint || undoPoint.stamp !== state.db.updatedAt) return false;
+    state.db.entries = undoPoint.entries;
+    state.db.blocks = undoPoint.blocks;
+    undoPoint = null;
+    commit();
+    return true;
+  }
+
+  // Reuniones que se repiten: se reconocen por la descripción o las etiquetas.
+  const RECURRING = [
+    { label: "Cliente", matches: (entry) => /reuni[oó]n.*\bcliente/i.test(entry.description) },
+    { label: "Daily", matches: (entry) => /daily/i.test([entry.description, ...entry.tags].join(" ")) },
+  ];
+
+  // Última reunión de cada tipo y tema, para repetirla con un clic.
+  function quickMeetings() {
+    const found = new Map();
+
+    for (const entry of state.db.entries.filter(C.isFixed).sort(sortEntries)) {
+      const type = RECURRING.find((item) => item.matches(entry));
+      if (!type) continue;
+      const key = `${type.label}::${themeKey(entry.generalTheme)}::${themeKey(entry.specificTheme)}`;
+      if (!found.has(key)) found.set(key, { label: type.label, entry });
+    }
+
+    return Array.from(found.values())
+      .sort((a, b) => a.entry.start.localeCompare(b.entry.start))
+      .slice(0, 6);
+  }
+
+  function setDailyGoal(hours) {
+    const value = Number(hours);
+    if (!Number.isFinite(value) || value <= 0 || value > 24) return false;
+    state.goalHours = value;
+    try {
+      localStorage.setItem(GOAL_PREF_KEY, String(value));
+    } catch {
+      // Sin localStorage, la meta dura lo que la sesión.
+    }
+    emit();
     return true;
   }
 
   function clearEntries() {
     state.db.entries = [];
+    state.db.blocks = [];
     state.db.activeTimer = null;
     commit();
   }
@@ -702,24 +828,28 @@
   }
 
   function importDB(incoming) {
-    const map = new Map(state.db.entries.map((entry) => [entry.id, entry]));
+    // Entradas fijas y bloques comparten ids: convertir uno en otro conserva el suyo.
+    const records = (db) => db.entries.filter(C.isFixed).concat(db.blocks);
+    const map = new Map(records(state.db).map((record) => [record.id, record]));
     let added = 0;
     let updated = 0;
     let themesAdded = 0;
 
-    for (const entry of incoming.entries) {
-      const existing = map.get(entry.id);
+    for (const record of records(incoming)) {
+      const existing = map.get(record.id);
 
       if (!existing) {
-        map.set(entry.id, entry);
+        map.set(record.id, record);
         added += 1;
-      } else if (Date.parse(entry.updatedAt) > Date.parse(existing.updatedAt)) {
-        map.set(entry.id, entry);
+      } else if (Date.parse(record.updatedAt) > Date.parse(existing.updatedAt)) {
+        map.set(record.id, record);
         updated += 1;
       }
     }
 
-    state.db.entries = Array.from(map.values());
+    const merged = Array.from(map.values());
+    state.db.entries = merged.filter((record) => !record.lunch);
+    state.db.blocks = merged.filter((record) => record.lunch);
 
     if (!state.db.activeTimer && incoming.activeTimer) {
       state.db.activeTimer = incoming.activeTimer;
@@ -778,9 +908,13 @@
     toggleGroupExpansion,
     isGroupExpanded,
     getEntry,
-    addEntry,
-    updateEntry,
-    deleteEntry,
+    getItem,
+    simulate,
+    saveItems,
+    deleteItem,
+    undo,
+    quickMeetings,
+    setDailyGoal,
     clearEntries,
     getActiveTimer,
     startTimer,

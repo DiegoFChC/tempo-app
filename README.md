@@ -7,8 +7,10 @@ Clon minimalista de Clockify en modo oscuro. El frontend sigue siendo HTML, CSS 
 Requiere Docker con Compose:
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
+
+`--build` hace falta la primera vez y cada vez que cambia el código.
 
 Luego abre <http://localhost:43871>.
 
@@ -50,10 +52,46 @@ SQLite sería útil si fueran muchos usuarios o consultas complejas; aquí no ap
 
 También puedes **Descargar JSON** cuando quieras: es el mismo documento que usa el backend.
 
+## Registrar rápido
+
+### Horas
+
+Escribe la hora como te salga: `8`, `830`, `5pm`, `5:30 pm` o `15:00`. Sin AM/PM, de 1 a 6 se toma como tarde y de 7 a 11 como mañana. Las exportaciones a Excel y CSV siguen en 24 horas.
+
+### Bloques ajustables
+
+Activa **Ajustar a los huecos del día** para registrar un rango largo (por ejemplo, de 8 AM a 5 PM). Tempo guarda el bloque y calcula sus partes dejando fuera el almuerzo y las demás entradas del día.
+
+- Las partes se recalculan con cada cambio: si agregas, mueves o borras una reunión, el bloque se acomoda.
+- Editar o eliminar una parte afecta al bloque completo.
+- El almuerzo dura 1 hora. En automático es a la 1 PM, o a las 12 PM si hay algo registrado a la 1. También puedes fijar otra hora o quitarlo.
+- Para convertir una entrada ya guardada, edítala y activa la misma opción.
+- Dos entradas fijas, o dos bloques, que se pisan no se reparten solos: Tempo avisa.
+
+### Pegar texto
+
+**Pegar texto** acepta una línea por registro y uno o varios días. Muestra cómo quedaría todo antes de guardar.
+
+```
+14/12/2026
+almuerzo 1pm
+8:00-8:30am | Onix interno | Reuniones | Reunion daily | #Daily
+9:30-9:40am | PayComp | Reuniones | Reunion daily | #Daily
+8am-5pm* | PayComp | Desarrollo de tareas Jira | Ajustes del módulo | #Jira #Backend
+```
+
+- Orden: `horas | tema general | tema específico | descripción | #etiquetas`. Solo son obligatorios las horas y el tema general.
+- `*` después de las horas: bloque ajustable.
+- Fecha: `14/12/2026`, `14/12`, `hoy` o `ayer`. Sin fecha se usa la del formulario.
+- Almuerzo (opcional): `almuerzo 12pm`, `almuerzo no`. Sin esa línea es automático.
+
 ## Funcionalidades
 
 - Entradas con fecha, inicio, fin, duración calculada, tema general, tema específico, descripción y **etiquetas opcionales** (palabras clave separadas por comas).
 - Cronómetro en vivo.
+- Botones para repetir la última daily y la última reunión con cliente de cada tema: rellenan el formulario y solo cambias la hora.
+- Meta diaria configurable (8 h por defecto), con lo que falta o sobra cada día.
+- Deshacer al guardar, editar, pegar o eliminar.
 - Totales por día, total de hoy, semana actual y media diaria.
 - Distribución por temas.
 - Búsqueda y filtros por texto, tema y periodo (Hoy, 7 días, 30 días, Todo).
@@ -79,6 +117,12 @@ clockify-clone/
 │   ├── css/
 │   └── js/
 └── README.md
+```
+
+## Pruebas
+
+```bash
+npm test
 ```
 
 ## API
