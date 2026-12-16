@@ -47,10 +47,12 @@
     await S.init();
     UI.init();
     T.init();
+    App.Tags.init();
 
     setFormDefaults();
     bindComposer();
     bindPaste();
+    bindRecurring();
     bindThemeLibrary();
     bindFilters();
     bindLog();
@@ -62,6 +64,7 @@
 
     S.subscribe(() => {
       R.all();
+      App.Tags.refresh();
       renderSyncStatus();
       updateMainPreview();
       if (editingId) refreshPlan("e");
@@ -145,7 +148,7 @@
       generalTheme: $(`${prefix}General`).value.trim(),
       specificTheme: $(`${prefix}Specific`).value.trim(),
       description: $(`${prefix}Description`).value.trim(),
-      tags: parseTagsInput($(`${prefix}Tags`).value),
+      tags: App.Tags.peek(`${prefix}Tags`),
     };
   }
 
@@ -252,7 +255,7 @@
     $("fGeneral").value = "";
     $("fSpecific").value = "";
     $("fDescription").value = "";
-    $("fTags").value = "";
+    App.Tags.set("fTags", []);
 
     updateMainPreview();
     R.themeTools();
@@ -272,6 +275,10 @@
     });
     bindTimeFields("f");
     $("dailyQuick").addEventListener("click", (event) => {
+      if (event.target.closest("[data-open-recurring]")) {
+        openRecurring();
+        return;
+      }
       const button = event.target.closest("[data-daily]");
       if (button) fillDaily(button.dataset.daily);
     });
@@ -283,7 +290,7 @@
     $("cancelTimerBtn").addEventListener("click", handleCancelTimer);
   }
 
-  /* ---------- Daily rápida ---------- */
+  /* ---------- Tareas repetidas ---------- */
 
   // "Reunion daily 14-12" pasa a llevar el día y mes del formulario.
   function dailyDescription(text) {
@@ -292,18 +299,18 @@
   }
 
   function fillDaily(id) {
-    const entry = S.getEntry(id);
+    const entry = S.getRecurring().find((item) => item.id === id);
     if (!entry) return;
 
-    daily = { durationMin: Math.max(1, Math.round(entry.durationSec / 60)) };
+    daily = { durationMin: U.timeToMinutes(entry.end) - U.timeToMinutes(entry.start) };
     $("formError").textContent = "";
     setTime("fStart", entry.start);
-    setTime("fEnd", U.endTime(entry.start, entry.durationSec));
+    setTime("fEnd", entry.end);
     setFlex("f", false);
     $("fGeneral").value = entry.generalTheme;
     $("fSpecific").value = entry.specificTheme;
     $("fDescription").value = dailyDescription(entry.description);
-    $("fTags").value = tagsToInput(entry.tags);
+    App.Tags.set("fTags", entry.tags);
 
     updateMainPreview();
     R.themeTools();
@@ -315,6 +322,105 @@
     const start = C.parseTime($("fStart").value);
     if (!daily || !start) return;
     setTime("fEnd", U.minutesToTime(U.timeToMinutes(start) + daily.durationMin));
+  }
+
+  const RECURRING_FIELDS = { name: "rName", start: "rStart", end: "rEnd", general: "rGeneral" };
+  let recurringId = null;
+
+  // Sin id, el formulario queda listo para crear una nueva.
+  function editRecurring(id) {
+    const item = S.getRecurring().find((entry) => entry.id === id);
+    recurringId = item ? item.id : null;
+
+    $("recurringFormTitle").textContent = item ? `Editar “${item.name}”` : "Nueva tarea repetida";
+    $("recurringSaveBtn").textContent = item ? "Guardar cambios" : "Crear tarea";
+    $("recurringCancelBtn").hidden = !item;
+    $("rName").value = item ? item.name : "";
+    setTime("rStart", item && item.start);
+    setTime("rEnd", item && item.end);
+    $("rGeneral").value = item ? item.generalTheme : "";
+    $("rSpecific").value = item ? item.specificTheme : "";
+    $("rDescription").value = item ? item.description : "";
+    App.Tags.set("rTags", item ? item.tags : []);
+    $("recurringError").textContent = "";
+    $("recurringForm")
+      .querySelectorAll(".is-invalid")
+      .forEach((element) => element.classList.remove("is-invalid"));
+  }
+
+  function openRecurring() {
+    editRecurring(null);
+    const dialog = $("recurringDialog");
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function bindRecurring() {
+    const dialog = $("recurringDialog");
+
+    dialog.addEventListener("click", async (event) => {
+      if (event.target === dialog) {
+        dialog.close();
+        return;
+      }
+
+      const edit = event.target.closest("[data-edit-recurring]");
+      if (edit) {
+        editRecurring(edit.dataset.editRecurring);
+        $("rName").focus();
+        return;
+      }
+
+      const remove = event.target.closest("[data-remove-recurring]");
+      if (!remove) return;
+
+      const id = remove.dataset.removeRecurring;
+      const item = S.getRecurring().find((entry) => entry.id === id);
+      const ok = await UI.confirm({
+        title: "Eliminar tarea repetida",
+        message: `Se quitará “${item.name}” de tus tareas repetidas. Lo que ya registraste no cambia.`,
+        confirmLabel: "Eliminar",
+        danger: true,
+      });
+      if (!ok) return;
+      S.removeRecurring(id);
+      if (recurringId === id) editRecurring(null);
+    });
+
+    for (const id of ["rStart", "rEnd"]) {
+      $(id).addEventListener("change", () => {
+        const times = readTimes("r");
+        const value = id === "rStart" ? times.start : times.end;
+        if (value) setTime(id, value);
+      });
+    }
+
+    $("recurringCancelBtn").addEventListener("click", () => editRecurring(null));
+    $("recurringForm").addEventListener("input", (event) => clearFieldError(event, "recurringError"));
+    $("recurringForm").addEventListener("submit", (event) => {
+      event.preventDefault();
+
+      const data = {
+        name: $("rName").value.trim(),
+        ...readTimes("r"),
+        generalTheme: $("rGeneral").value.trim(),
+        specificTheme: $("rSpecific").value.trim(),
+        description: $("rDescription").value.trim(),
+        tags: App.Tags.get("rTags"),
+      };
+      const problem = data.name
+        ? validateEntry({ ...data, date: U.todayISO() })
+        : { field: "name", message: "Ponle un nombre, por ejemplo: Reunión con Andrés." };
+
+      if (problem) {
+        showError("recurringError", RECURRING_FIELDS, problem.field, problem.message);
+        return;
+      }
+
+      const editing = Boolean(recurringId);
+      S.saveRecurring(data, recurringId);
+      UI.toast(editing ? "Tarea repetida actualizada." : "Tarea repetida creada.");
+      editRecurring(null);
+    });
   }
 
   /* ---------- Pegar texto ---------- */
@@ -455,21 +561,6 @@
         const input = $(chip.dataset.input);
         if (!input) return;
 
-        if (chip.dataset.pickTheme === "tags") {
-          const name = chip.dataset.name;
-          const key = name.trim().toLocaleLowerCase("es");
-          const current = parseTagsInput(input.value);
-          const exists = current.some((tag) => tag.toLocaleLowerCase("es") === key);
-          const next = exists
-            ? current.filter((tag) => tag.toLocaleLowerCase("es") !== key)
-            : current.concat(name);
-
-          input.value = next.join(", ");
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-          input.focus();
-          return;
-        }
-
         input.value = chip.dataset.name;
         input.dispatchEvent(new Event("input", { bubbles: true }));
         input.focus();
@@ -480,12 +571,12 @@
       button.addEventListener("click", () => saveThemeFromInput(button));
     });
 
-    ["fGeneral", "fSpecific", "fTags"].forEach((id) => {
+    ["fGeneral", "fSpecific"].forEach((id) => {
       const input = $(id);
 
       input.addEventListener("input", () => R.themeTools());
 
-      const type = id === "fGeneral" ? "general" : id === "fSpecific" ? "specific" : "tags";
+      const type = id === "fGeneral" ? "general" : "specific";
 
       // Enter guarda en la biblioteca en lugar de enviar y reiniciar el
       // formulario de la entrada. Ctrl/Cmd + Enter sigue guardando la entrada.
@@ -502,13 +593,6 @@
         }
 
         event.preventDefault();
-
-        if (type === "tags") {
-          if (!parseTagsInput(input.value).length) return;
-          const button = document.querySelector('[data-save-theme="tags"]');
-          if (button) saveThemeFromInput(button);
-          return;
-        }
 
         const name = input.value.trim();
         if (!name) return;
@@ -616,35 +700,6 @@
     const type = button.dataset.saveTheme;
     const input = $(button.dataset.input);
     if (!input) return;
-
-    if (type === "tags") {
-      const names = parseTagsInput(input.value);
-
-      if (!names.length) {
-        input.focus();
-        return;
-      }
-
-      const pending = names.filter((name) => !S.libraryHas("tags", name));
-
-      if (!pending.length) {
-        UI.toast("Esas etiquetas ya están guardadas.", "info");
-        return;
-      }
-
-      const result = S.addThemes("tags", pending);
-
-      if (result.added) {
-        UI.toast(
-          `${U.pluralize(result.added, "etiqueta guardada", "etiquetas guardadas")} en la biblioteca.`
-        );
-      }
-
-      if (result.limited) {
-        UI.toast("La biblioteca alcanzó el límite de 200 etiquetas.", "error");
-      }
-      return;
-    }
 
     const name = input.value.trim();
 
@@ -766,26 +821,7 @@
     const key = oldName.trim().toLocaleLowerCase("es");
 
     if (type === "tags") {
-      for (const id of ["fTags", "eTags"]) {
-        const input = $(id);
-        if (!input) continue;
-
-        const tags = parseTagsInput(input.value);
-        if (!tags.some((tag) => tag.toLocaleLowerCase("es") === key)) continue;
-
-        const seen = new Set();
-        const next = [];
-        for (const tag of tags) {
-          const value = tag.toLocaleLowerCase("es") === key ? newName : tag;
-          const tagKey = value.toLocaleLowerCase("es");
-          if (!tagKey || seen.has(tagKey)) continue;
-          seen.add(tagKey);
-          next.push(value);
-        }
-
-        input.value = next.join(", ");
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      }
+      App.Tags.rename(oldName, newName);
       return;
     }
 
@@ -830,10 +866,6 @@
       .split(",")
       .map((t) => t.trim())
       .filter(Boolean);
-  }
-
-  function tagsToInput(tags) {
-    return Array.isArray(tags) ? tags.join(", ") : "";
   }
 
   function validateEntry(data, options = {}) {
@@ -893,6 +925,7 @@
     $(errorId).textContent = "";
 
     const replaceId = prefix === "e" ? editingId : null;
+    App.Tags.get(`${prefix}Tags`); // Confirma la etiqueta que se estaba escribiendo.
     const item = withDuration(prefix, readForm(prefix));
     // Solo una entrada existente sin tocar puede cruzar medianoche (viene del cronómetro).
     const problem = validateEntry(item, { allowWrap: !item.flexible && item.durationSec > 0 });
@@ -972,7 +1005,7 @@
       generalTheme,
       specificTheme: $("fSpecific").value.trim(),
       description: $("fDescription").value.trim(),
-      tags: parseTagsInput($("fTags").value),
+      tags: App.Tags.get("fTags"),
     });
 
     UI.toast("Temporizador en marcha.", "info");
@@ -990,7 +1023,7 @@
     setTime("fStart", U.currentTime());
     setTime("fEnd", "");
     $("fDescription").value = "";
-    $("fTags").value = "";
+    App.Tags.set("fTags", []);
     updateMainPreview();
   }
 
@@ -1075,7 +1108,7 @@
     $("eGeneral").value = item.generalTheme;
     $("eSpecific").value = item.specificTheme;
     $("eDescription").value = item.description;
-    $("eTags").value = tagsToInput(item.tags);
+    App.Tags.set("eTags", item.tags);
     $("editError").textContent = "";
     $("editForm")
       .querySelectorAll(".is-invalid")
@@ -1147,7 +1180,7 @@
     $("fGeneral").value = entry.generalTheme || "";
     $("fSpecific").value = entry.specificTheme || "";
     $("fDescription").value = entry.description || "";
-    $("fTags").value = tagsToInput(entry.tags);
+    App.Tags.set("fTags", entry.tags);
 
     updateMainPreview();
     R.themeTools();
@@ -1182,8 +1215,21 @@
   /* ---------- Datos: exportar, importar, borrar ---------- */
 
   function bindDataActions() {
-    $("exportBtn").addEventListener("click", openExportDialog);
-    $("exportFootBtn").addEventListener("click", openExportDialog);
+    bindPeriod("export", () => S.getState().db);
+    bindPeriod("import", () => pendingImport);
+
+    $("exportBtn").addEventListener("click", () => openExportDialog());
+    // La copia de seguridad siempre parte de todo el historial.
+    $("exportFootBtn").addEventListener("click", () => openExportDialog("all"));
+
+    const importDialog = $("importDialog");
+    $("importConfirm").addEventListener("click", () => importDialog.close("ok"));
+    importDialog.addEventListener("click", (event) => {
+      if (event.target === importDialog) importDialog.close();
+    });
+
+    const mergeDialog = $("mergeDialog");
+    $("mergeConfirm").addEventListener("click", () => mergeDialog.close("ok"));
 
     $("importBtn").addEventListener("click", () => $("importFile").click());
     $("importFile").addEventListener("change", importFile);
@@ -1203,24 +1249,165 @@
     });
   }
 
-  function openExportDialog() {
+  let pendingImport = null;
+
+  const PERIODS = [
+    ["all", "Todo el historial"],
+    ["today", "Hoy"],
+    ["7d", "Últimos 7 días"],
+    ["30d", "Últimos 30 días"],
+    ["day", "Un día"],
+    ["range", "Rango de fechas"],
+  ];
+
+  function bindPeriod(prefix, getDB) {
+    const today = U.todayISO();
+    $(`${prefix}Period`).innerHTML = `
+      <label class="field">
+        <span class="field__label">Periodo</span>
+        <span class="select-wrap">
+          <select class="select" id="${prefix}Preset">
+            ${PERIODS.map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}
+          </select>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </span>
+      </label>
+      <div class="period__dates" id="${prefix}Dates" hidden>
+        <label class="field">
+          <span class="field__label" id="${prefix}FromLabel">Desde</span>
+          <input class="input" type="date" id="${prefix}From" value="${today}">
+        </label>
+        <label class="field" id="${prefix}ToField">
+          <span class="field__label">Hasta</span>
+          <input class="input" type="date" id="${prefix}To" value="${today}">
+        </label>
+      </div>
+      <p class="period__summary" id="${prefix}Summary" role="status"></p>`;
+
+    for (const name of ["Preset", "From", "To"]) {
+      $(`${prefix}${name}`).addEventListener("change", () => renderPeriod(prefix, getDB()));
+    }
+  }
+
+  // Fechas elegidas, {} para todo o null si el rango no es válido.
+  function readPeriod(prefix) {
+    const preset = $(`${prefix}Preset`).value;
+    if (preset === "all") return {};
+    if (preset !== "day" && preset !== "range") {
+      return { from: S.rangeStart(preset), to: U.todayISO() };
+    }
+
+    const from = $(`${prefix}From`).value;
+    const to = preset === "day" ? from : $(`${prefix}To`).value;
+    return U.isValidISODate(from) && U.isValidISODate(to) && from <= to ? { from, to } : null;
+  }
+
+  function renderPeriod(prefix, db) {
+    const preset = $(`${prefix}Preset`).value;
+    $(`${prefix}Dates`).hidden = preset !== "day" && preset !== "range";
+    $(`${prefix}ToField`).hidden = preset === "day";
+    $(`${prefix}FromLabel`).textContent = preset === "day" ? "Día" : "Desde";
+
+    const period = readPeriod(prefix);
+    const count = period && db ? App.Storage.sliceDB(db, period).entries.length : 0;
+    $(`${prefix}Summary`).textContent = !period
+      ? "Revisa las fechas: “Desde” no puede ser posterior a “Hasta”."
+      : count
+        ? U.pluralize(count, "entrada", "entradas")
+        : "No hay entradas en este periodo.";
+
+    const blocked = !period || (!count && preset !== "all");
+    $(`${prefix}Dialog`)
+      .querySelectorAll("[data-export], #importConfirm")
+      .forEach((button) => {
+        button.disabled = blocked;
+      });
+  }
+
+  // Pregunta qué fechas importar. Devuelve el periodo o null si se cancela.
+  function askImportPeriod(incoming) {
+    const dialog = $("importDialog");
+    pendingImport = incoming;
+    $("importPreset").value = "all";
+    renderPeriod("import", incoming);
+    dialog.returnValue = "";
+    dialog.showModal();
+
+    return new Promise((resolve) => {
+      dialog.addEventListener(
+        "close",
+        () => {
+          pendingImport = null;
+          resolve(dialog.returnValue === "ok" ? readPeriod("import") : null);
+        },
+        { once: true }
+      );
+    });
+  }
+
+  // Pregunta qué versión dejar de cada registro distinto. Devuelve las elecciones o null.
+  function askConflicts({ conflicts, added, same }) {
+    const dialog = $("mergeDialog");
+    const choices = new Map(
+      conflicts.map((conflict) => [conflict.id, { use: conflict.newer, joinTags: false }])
+    );
+    const render = () => R.importConflicts($("mergeList"), conflicts, choices);
+
+    $("mergeSummary").textContent = `${U.pluralize(conflicts.length, "registro distinto", "registros distintos")} · ${same} sin cambios · ${U.pluralize(added.length, "nuevo", "nuevos")}`;
+    $("mergeList").onchange = ({ target }) => {
+      const index = target.dataset.merge || target.dataset.mergeTags;
+      const choice = choices.get(conflicts[index].id);
+      if (target.dataset.merge) choice.use = target.value;
+      else choice.joinTags = target.checked;
+      const selector = target.dataset.merge
+        ? `[data-merge="${index}"][value="${target.value}"]`
+        : `[data-merge-tags="${index}"]`;
+      render();
+      $("mergeList").querySelector(selector).focus();
+    };
+    dialog.querySelectorAll("[data-merge-all]").forEach((button) => {
+      button.onclick = () => {
+        for (const choice of choices.values()) choice.use = button.dataset.mergeAll;
+        render();
+      };
+    });
+
+    render();
+    dialog.returnValue = "";
+    dialog.showModal();
+    $("mergeList").scrollTop = 0;
+
+    return new Promise((resolve) => {
+      dialog.addEventListener(
+        "close",
+        () => resolve(dialog.returnValue === "ok" ? choices : null),
+        { once: true }
+      );
+    });
+  }
+
+  function openExportDialog(preset) {
     const dialog = $("exportDialog");
+    if (preset) $("exportPreset").value = preset;
+    renderPeriod("export", S.getState().db);
     if (!dialog.open) dialog.showModal();
   }
 
   function runExport(format) {
     const db = S.getState().db;
+    const period = readPeriod("export");
+    if (!period) return;
 
     try {
       if (format === "csv") {
-        App.Storage.downloadCSV(db);
+        App.Storage.downloadCSV(db, period);
         UI.toast("CSV descargado.");
       } else if (format === "xlsx") {
-        App.Storage.downloadXLSX(db);
+        App.Storage.downloadXLSX(db, period);
         UI.toast("Excel descargado.");
       } else {
-        App.Storage.downloadJSON(db);
-        UI.toast("Copia de seguridad JSON descargada.");
+        App.Storage.downloadJSON(db, period);
+        UI.toast("JSON descargado.");
       }
 
       $("exportDialog").close();
@@ -1280,7 +1467,7 @@
 
     try {
       const text = await file.text();
-      const incoming = App.Storage.parseImport(text);
+      let incoming = App.Storage.parseImport(text);
       const incomingThemes =
         incoming.library.general.length +
         incoming.library.specific.length +
@@ -1288,7 +1475,7 @@
 
       let proceed = true;
 
-      if (!incoming.entries.length && !incoming.activeTimer && !incomingThemes) {
+      if (!incoming.entries.length && !incoming.activeTimer && !incomingThemes && !incoming.recurring) {
         const raw = JSON.parse(String(text || "").replace(/^\uFEFF/, ""));
         const rawEntries = Array.isArray(raw)
           ? raw.length
@@ -1306,22 +1493,19 @@
           confirmLabel: "Importar",
         });
       } else {
-        const pieces = [U.pluralize(incoming.entries.length, "entrada", "entradas")];
-        if (incomingThemes) {
-          pieces.push(U.pluralize(incomingThemes, "elemento guardado", "elementos guardados"));
-        }
-
-        proceed = await UI.confirm({
-          title: "Importar datos",
-          message: `Se combinarán ${pieces.join(" y ")} con los actuales. Si una entrada coincide, se conserva la más reciente.`,
-          confirmLabel: "Importar",
-        });
+        const period = await askImportPeriod(incoming);
+        proceed = Boolean(period);
+        if (period) incoming = App.Storage.sliceDB(incoming, period);
       }
 
       if (!proceed) return;
 
-      const result = S.importDB(incoming);
-      let message = `Importación lista · ${result.added} nuevas, ${result.updated} actualizadas`;
+      const comparison = S.compareImport(incoming);
+      const choices = comparison.conflicts.length ? await askConflicts(comparison) : new Map();
+      if (!choices) return;
+
+      const result = S.importDB(incoming, choices);
+      let message = `Importación lista · ${result.added} nuevas, ${result.updated} actualizadas, ${result.same} sin cambios`;
 
       if (result.themesAdded) {
         message += `, ${U.pluralize(result.themesAdded, "elemento añadido", "elementos añadidos")}`;

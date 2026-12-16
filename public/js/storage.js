@@ -26,6 +26,7 @@
       version: DB_VERSION,
       entries: [],
       blocks: [],
+      recurring: null, // null: aún no se configuraron tareas repetidas
       activeTimer: null,
       library: { general: [], specific: [], tags: [] },
       createdAt: nowISO(),
@@ -150,6 +151,31 @@
     };
   }
 
+  // Tarea que se repite: lo mismo que una entrada, sin fecha y con nombre.
+  function normalizeRecurring(raw, fallbackNow) {
+    if (!isObject(raw)) return null;
+
+    const start = normalizeTime(raw.start);
+    const end = normalizeTime(raw.end);
+    const name = cleanText(raw.name, 40);
+    if (!name || !start || !end || end <= start) return null;
+
+    const createdAt = typeof raw.createdAt === "string" ? raw.createdAt : fallbackNow || nowISO();
+
+    return {
+      id: typeof raw.id === "string" && raw.id ? raw.id : U.uid(),
+      name,
+      start,
+      end,
+      generalTheme: cleanText(raw.generalTheme, 80),
+      specificTheme: cleanText(raw.specificTheme, 80),
+      description: cleanRawText(raw.description, 500),
+      tags: normalizeTags(raw.tags),
+      createdAt,
+      updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : createdAt,
+    };
+  }
+
   function normalizeActiveTimer(raw) {
     if (!isObject(raw)) return null;
     if (typeof raw.startedAt !== "string") return null;
@@ -222,6 +248,9 @@
       version: DB_VERSION,
       entries: normalizedEntries,
       blocks,
+      recurring: Array.isArray(raw.recurring)
+        ? raw.recurring.map((item) => normalizeRecurring(item, base.createdAt)).filter(Boolean)
+        : null,
       activeTimer: normalizeActiveTimer(raw.activeTimer),
       library: {
         general: normalizeThemeList(rawLibrary.general),
@@ -324,10 +353,37 @@
     });
   }
 
-  function downloadJSON(db) {
-    const payload = JSON.stringify(db, null, 2);
+  // Copia de la base solo con los registros entre dos fechas (incluidas).
+  // Sin fechas va todo. La biblioteca va completa, con las etiquetas en uso.
+  function sliceDB(db, period = {}) {
+    const { from, to } = period;
+    const inside = (item) => (!from || item.date >= from) && (!to || item.date <= to);
+    const entries = db.entries.filter(inside);
+
+    return {
+      ...db,
+      entries,
+      blocks: db.blocks.filter(inside),
+      activeTimer: from || to ? null : db.activeTimer,
+      library: {
+        ...db.library,
+        tags: normalizeThemeList(
+          (db.library.tags || []).concat(entries.flatMap((entry) => entry.tags || []))
+        ),
+      },
+    };
+  }
+
+  function fileLabel(period = {}) {
+    const { from, to } = period;
+    if (!from && !to) return fileStamp();
+    return from === to ? from : `${from}_a_${to}`;
+  }
+
+  function downloadJSON(db, period) {
+    const payload = JSON.stringify(sliceDB(db, period), null, 2);
     const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
-    downloadBlob(blob, `tempo-${fileStamp()}.json`);
+    downloadBlob(blob, `tempo-${fileLabel(period)}.json`);
   }
 
   function csvEscape(value) {
@@ -336,12 +392,12 @@
     return text;
   }
 
-  function downloadCSV(db) {
+  function downloadCSV(db, period) {
     const rows = [
       ["Fecha", "Inicio", "Fin", "Duración", "Duración (horas)", "Tema general", "Tema específico", "Descripción", "Etiquetas"],
     ];
 
-    for (const entry of sortedEntriesForExport(db)) {
+    for (const entry of sortedEntriesForExport(sliceDB(db, period))) {
       const end = U.endTime(entry.start, entry.durationSec) || "";
       const hours = (Number(entry.durationSec || 0) / 3600).toFixed(2).replace(".", ",");
       rows.push([
@@ -360,7 +416,7 @@
     // BOM + semicolon for Excel (ES locale friendly)
     const content = "\uFEFF" + rows.map((row) => row.map(csvEscape).join(";")).join("\r\n");
     const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
-    downloadBlob(blob, `tempo-${fileStamp()}.csv`);
+    downloadBlob(blob, `tempo-${fileLabel(period)}.csv`);
   }
 
   /* ---------- Minimal XLSX (no dependencies) ---------- */
@@ -473,9 +529,9 @@
     return name + String(row);
   }
 
-  function downloadXLSX(db) {
+  function downloadXLSX(db, period) {
     const header = ["Fecha", "Inicio", "Fin", "Duración", "Duración (horas)", "Tema general", "Tema específico", "Descripción", "Etiquetas"];
-    const dataRows = sortedEntriesForExport(db).map((entry) => {
+    const dataRows = sortedEntriesForExport(sliceDB(db, period)).map((entry) => {
       const end = U.endTime(entry.start, entry.durationSec) || "";
       const hours = Number((Number(entry.durationSec || 0) / 3600).toFixed(4));
       return [
@@ -572,7 +628,7 @@
     const blob = new Blob([xlsx], {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     });
-    downloadBlob(blob, `tempo-${fileStamp()}.xlsx`);
+    downloadBlob(blob, `tempo-${fileLabel(period)}.xlsx`);
   }
 
   function download(db) {
@@ -589,9 +645,11 @@
     save,
     normalizeEntry,
     normalizeBlock,
+    normalizeRecurring,
     normalizeTags,
     normalizeDB,
     parseImport,
+    sliceDB,
     download,
     downloadJSON,
     downloadCSV,

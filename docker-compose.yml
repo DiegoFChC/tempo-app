@@ -3,12 +3,16 @@ services:
     build: .
     container_name: tempo
     restart: unless-stopped
+    # Se reinicia solo si cambia server.js.
+    command: node --watch server.js
     ports:
       - "43871:43871"
     environment:
       PORT: 43871
       DATA_PATH: /data/tempo.json
     volumes:
+      # El código se lee de esta carpeta: los cambios se ven al recargar la página.
+      - ./:/app:ro
       - tempo-data:/data
 
 volumes:

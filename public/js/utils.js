@@ -184,6 +184,11 @@
     return hash;
   }
 
+  // "SCRUM-260": una etiqueta que es el número de un ticket.
+  function isTicket(name) {
+    return /^[a-z][a-z0-9]*-\d+$/i.test(name);
+  }
+
   function escapeHTML(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, (character) => {
       switch (character) {
@@ -247,6 +252,7 @@
     roundedCurrentTime,
     sumDurations,
     hueFromString,
+    isTicket,
     escapeHTML,
     uid,
     clamp,

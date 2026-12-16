@@ -366,6 +366,25 @@
     };
   }
 
+  // Etiquetas con su uso y último día: las de la biblioteca o, con all, también las usadas.
+  function tagOptions(all) {
+    const usage = new Map();
+    for (const entry of state.db.entries) {
+      for (const tag of entry.tags || []) {
+        const key = themeKey(tag);
+        const item = usage.get(key) || { count: 0, last: "" };
+        item.count += 1;
+        if (entry.date > item.last) item.last = entry.date;
+        usage.set(key, item);
+      }
+    }
+
+    const collator = new Intl.Collator("es");
+    return (all ? getThemeNames().tags : getLibrary().tags)
+      .map((name) => ({ name, count: 0, last: "", ...usage.get(themeKey(name)) }))
+      .sort((a, b) => b.count - a.count || collator.compare(a.name, b.name));
+  }
+
   function getLibrary() {
     if (!Array.isArray(state.db.library.tags)) state.db.library.tags = [];
     return state.db.library;
@@ -396,6 +415,20 @@
     library.push(clean);
     commit();
     return { added: true, name: clean };
+  }
+
+  // Las etiquetas nuevas de un registro se guardan solas en la biblioteca.
+  function keepTags(records) {
+    const library = getLibrary().tags;
+    const seen = new Set(library.map(themeKey));
+
+    for (const name of records.flatMap((record) => record.tags || [])) {
+      const clean = cleanThemeName(name);
+      const key = themeKey(clean);
+      if (!clean || seen.has(key) || library.length >= Store.MAX_THEMES) continue;
+      seen.add(key);
+      library.push(clean);
+    }
   }
 
   function addThemes(type, names) {
@@ -461,7 +494,7 @@
     let entriesUpdated = 0;
 
     if (type === "tags") {
-      for (const entry of state.db.entries.concat(state.db.blocks)) {
+      for (const entry of state.db.entries.concat(state.db.blocks, state.db.recurring || [])) {
         if (!Array.isArray(entry.tags)) continue;
         let changed = false;
         const seen = new Set();
@@ -477,7 +510,7 @@
         if (changed) {
           entry.tags = next;
           entry.updatedAt = new Date().toISOString();
-          if (!entry.lunch) entriesUpdated += 1;
+          if (entry.date && !entry.lunch) entriesUpdated += 1;
         }
       }
       if (state.db.activeTimer && Array.isArray(state.db.activeTimer.tags)) {
@@ -496,11 +529,11 @@
     } else {
       const field = type === "general" ? "generalTheme" : "specificTheme";
 
-      for (const entry of state.db.entries.concat(state.db.blocks)) {
+      for (const entry of state.db.entries.concat(state.db.blocks, state.db.recurring || [])) {
         if (themeKey(entry[field]) === fromKey) {
           entry[field] = to;
           entry.updatedAt = new Date().toISOString();
-          if (!entry.lunch) entriesUpdated += 1;
+          if (entry.date && !entry.lunch) entriesUpdated += 1;
         }
       }
 
@@ -702,6 +735,7 @@
   function saveItems(items, replaceId) {
     const result = simulate(items, replaceId);
     if (!result) return null;
+    keepTags(result.own);
     replaceRecords(result.entries, result.blocks);
     return result;
   }
@@ -759,7 +793,56 @@
     return true;
   }
 
+  // Mientras no se configuren, se proponen las reuniones que ya se repiten en el registro.
+  function getRecurring() {
+    const list =
+      state.db.recurring ||
+      quickMeetings()
+        .map(({ label, entry }) =>
+          Store.normalizeRecurring({
+            ...entry,
+            name: `${label} ${entry.generalTheme}`,
+            end: U.endTime(entry.start, entry.durationSec),
+          })
+        )
+        .filter(Boolean);
+    return list.slice().sort((a, b) => a.start.localeCompare(b.start));
+  }
+
+  // Crea una tarea repetida o, con id, modifica la existente.
+  function saveRecurring(data, id) {
+    const list = getRecurring();
+    const index = list.findIndex((item) => item.id === id);
+    const now = new Date().toISOString();
+    const item = Store.normalizeRecurring({
+      ...data,
+      id: index < 0 ? U.uid() : id,
+      createdAt: index < 0 ? now : list[index].createdAt,
+      updatedAt: now,
+    });
+    if (!item) return null;
+
+    if (index < 0) list.push(item);
+    else list[index] = item;
+    state.db.recurring = list;
+    keepTags([item]);
+    commit();
+    return item;
+  }
+
+  function removeRecurring(id) {
+    const list = getRecurring();
+    const next = list.filter((item) => item.id !== id);
+    if (next.length === list.length) return false;
+    state.db.recurring = next;
+    commit();
+    return true;
+  }
+
   function clearEntries() {
+    // Las propuestas salen del registro: se guardan antes de borrarlo.
+    const recurring = getRecurring();
+    if (recurring.length) state.db.recurring = recurring;
     state.db.entries = [];
     state.db.blocks = [];
     state.db.activeTimer = null;
@@ -781,6 +864,7 @@
       tags: Store.normalizeTags(payload.tags),
     };
 
+    keepTags([state.db.activeTimer]);
     commit();
     return true;
   }
@@ -827,24 +911,119 @@
     return Math.max(0, Math.floor((Date.now() - started) / 1000));
   }
 
-  function importDB(incoming) {
-    // Entradas fijas y bloques comparten ids: convertir uno en otro conserva el suyo.
-    const records = (db) => db.entries.filter(C.isFixed).concat(db.blocks);
+  // Entradas fijas y bloques comparten ids: convertir uno en otro conserva el suyo.
+  function records(db) {
+    return db.entries.filter(C.isFixed).concat(db.blocks);
+  }
+
+  // Lo que se compara al importar, tal como se muestra.
+  function describeRecord(record) {
+    const end = record.lunch ? record.end : U.endTime(record.start, record.durationSec);
+    const lunch = { auto: "automático", none: "sin almuerzo" }[record.lunch];
+    return {
+      Fecha: record.date,
+      Horario: C.formatRange(record.start, end),
+      Tipo: record.lunch
+        ? `Bloque ajustable · almuerzo: ${lunch || C.formatTime(record.lunch)}`
+        : "Entrada individual",
+      "Tema general": record.generalTheme,
+      "Tema específico": record.specificTheme,
+      Descripción: record.description,
+    };
+  }
+
+  function sameTags(a, b) {
+    const keys = (tags) => tags.map(themeKey).sort().join("\n");
+    return keys(a) === keys(b);
+  }
+
+  // Cruza el archivo con lo guardado, por id o por día y hora de inicio.
+  function compareImport(incoming) {
+    const current = records(state.db);
+    const byId = new Map(current.map((record) => [record.id, record]));
+    const incomingIds = new Set(records(incoming).map((record) => record.id));
+    const slot = (record) => `${record.date} ${record.start} ${record.lunch ? "bloque" : "fija"}`;
+    const bySlot = new Map(
+      current.filter((record) => !incomingIds.has(record.id)).map((record) => [slot(record), record])
+    );
+    const result = { added: [], same: 0, conflicts: [] };
+
+    for (const record of records(incoming)) {
+      let existing = byId.get(record.id);
+      if (!existing) {
+        existing = bySlot.get(slot(record));
+        bySlot.delete(slot(record));
+      }
+
+      if (!existing) {
+        result.added.push(record);
+        continue;
+      }
+
+      const before = describeRecord(existing);
+      const after = describeRecord(record);
+      const fields = Object.keys(before).filter((key) => before[key] !== after[key]);
+      const tagsDiffer = !sameTags(existing.tags, record.tags);
+
+      if (!fields.length && !tagsDiffer) {
+        result.same += 1;
+        continue;
+      }
+
+      result.conflicts.push({
+        id: record.id,
+        current: existing,
+        incoming: record,
+        fields: fields.map((key) => ({ key, current: before[key], incoming: after[key] })),
+        tagsDiffer,
+        newer: Date.parse(record.updatedAt) > Date.parse(existing.updatedAt) ? "incoming" : "current",
+      });
+    }
+
+    result.conflicts.sort((a, b) =>
+      `${a.current.date} ${a.current.start}`.localeCompare(`${b.current.date} ${b.current.start}`)
+    );
+    return result;
+  }
+
+  // Cómo queda un registro según lo elegido: { use: "current" | "incoming", joinTags }.
+  function resolveConflict(conflict, choice = {}) {
+    const use = choice.use || conflict.newer;
+    const chosen = conflict[use];
+    if (!choice.joinTags || !conflict.tagsDiffer) return chosen;
+
+    const tags = Store.normalizeTags(conflict.current.tags.concat(conflict.incoming.tags));
+    return { ...chosen, tags, updatedAt: new Date().toISOString() };
+  }
+
+  // choices: Map de id del archivo a elección. Sin elección gana el más reciente.
+  function importDB(incoming, choices = new Map()) {
+    const { added, same, conflicts } = compareImport(incoming);
     const map = new Map(records(state.db).map((record) => [record.id, record]));
-    let added = 0;
+    const applied = added.slice();
     let updated = 0;
     let themesAdded = 0;
 
-    for (const record of records(incoming)) {
-      const existing = map.get(record.id);
+    for (const record of added) map.set(record.id, record);
 
-      if (!existing) {
-        map.set(record.id, record);
-        added += 1;
-      } else if (Date.parse(record.updatedAt) > Date.parse(existing.updatedAt)) {
-        map.set(record.id, record);
-        updated += 1;
+    for (const conflict of conflicts) {
+      const result = resolveConflict(conflict, choices.get(conflict.id));
+      if (result === conflict.current) continue;
+      map.delete(conflict.current.id);
+      map.set(result.id, result);
+      applied.push(result);
+      updated += 1;
+    }
+
+    if (incoming.recurring) {
+      const list = new Map((state.db.recurring || []).map((item) => [item.id, item]));
+      for (const item of incoming.recurring) {
+        const existing = list.get(item.id);
+        if (!existing || Date.parse(item.updatedAt) > Date.parse(existing.updatedAt)) {
+          list.set(item.id, item);
+        }
       }
+      state.db.recurring = Array.from(list.values());
     }
 
     const merged = Array.from(map.values());
@@ -874,8 +1053,12 @@
       }
     }
 
+    const savedTags = state.db.library.tags.length;
+    keepTags(applied);
+    themesAdded += state.db.library.tags.length - savedTags;
+
     commit();
-    return { added, updated, total: incoming.entries.length, themesAdded };
+    return { added: added.length, updated, same, total: incoming.entries.length, themesAdded };
   }
 
   App.State = {
@@ -894,6 +1077,7 @@
     getThemeNames,
     getThemeUsage,
     getLibrary,
+    tagOptions,
     libraryHas,
     addTheme,
     addThemes,
@@ -914,6 +1098,9 @@
     deleteItem,
     undo,
     quickMeetings,
+    getRecurring,
+    saveRecurring,
+    removeRecurring,
     setDailyGoal,
     clearEntries,
     getActiveTimer,
@@ -921,6 +1108,8 @@
     stopTimer,
     cancelTimer,
     elapsedSeconds,
+    compareImport,
+    resolveConflict,
     importDB,
   };
 })(window);
