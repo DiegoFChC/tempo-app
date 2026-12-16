@@ -7,6 +7,7 @@
 
   const App = global.Tempo;
   const U = App.Utils;
+  const C = App.Schedule;
 
   const KEY = "tempo.db.v1";
   const DB_VERSION = 2;
@@ -24,6 +25,7 @@
     return {
       version: DB_VERSION,
       entries: [],
+      blocks: [],
       activeTimer: null,
       library: { general: [], specific: [], tags: [] },
       createdAt: nowISO(),
@@ -120,6 +122,31 @@
       tags: normalizeTags(raw.tags),
       createdAt,
       updatedAt,
+      ...(typeof raw.blockId === "string" && raw.blockId ? { blockId: raw.blockId } : {}),
+    };
+  }
+
+  function normalizeBlock(raw, fallbackNow) {
+    if (!isObject(raw) || !U.isValidISODate(raw.date)) return null;
+
+    const start = normalizeTime(raw.start);
+    const end = normalizeTime(raw.end);
+    if (!start || !end || end <= start) return null;
+
+    const createdAt = typeof raw.createdAt === "string" ? raw.createdAt : fallbackNow || nowISO();
+
+    return {
+      id: typeof raw.id === "string" && raw.id ? raw.id : U.uid(),
+      date: raw.date,
+      start,
+      end,
+      lunch: raw.lunch === "none" ? "none" : normalizeTime(raw.lunch) || "auto",
+      generalTheme: cleanText(raw.generalTheme, 80),
+      specificTheme: cleanText(raw.specificTheme, 80),
+      description: cleanRawText(raw.description, 500),
+      tags: normalizeTags(raw.tags),
+      createdAt,
+      updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : createdAt,
     };
   }
 
@@ -174,10 +201,13 @@
 
     if (!isObject(raw)) return base;
 
-    const entries = Array.isArray(raw.entries) ? raw.entries : [];
-    const normalizedEntries = entries
+    const blocks = (Array.isArray(raw.blocks) ? raw.blocks : [])
+      .map((block) => normalizeBlock(block, base.createdAt))
+      .filter(Boolean);
+    const entries = (Array.isArray(raw.entries) ? raw.entries : [])
       .map((entry) => normalizeEntry(entry, base.createdAt))
-      .filter(Boolean)
+      .filter(Boolean);
+    const normalizedEntries = C.rebuild(entries, blocks)
       .sort((a, b) => {
         const byDate = b.date.localeCompare(a.date);
         if (byDate) return byDate;
@@ -191,6 +221,7 @@
     return {
       version: DB_VERSION,
       entries: normalizedEntries,
+      blocks,
       activeTimer: normalizeActiveTimer(raw.activeTimer),
       library: {
         general: normalizeThemeList(rawLibrary.general),
@@ -557,6 +588,7 @@
     load,
     save,
     normalizeEntry,
+    normalizeBlock,
     normalizeTags,
     normalizeDB,
     parseImport,

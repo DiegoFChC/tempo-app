@@ -30,6 +30,7 @@ function emptyDB() {
   return {
     version: 2,
     entries: [],
+    blocks: [],
     activeTimer: null,
     library: { general: [], specific: [], tags: [] },
     createdAt: nowISO(),
@@ -48,6 +49,7 @@ function normalizeDB(raw) {
   const db = {
     version: 2,
     entries: Array.isArray(raw.entries) ? raw.entries : [],
+    blocks: Array.isArray(raw.blocks) ? raw.blocks.filter(isObject) : [],
     activeTimer: isObject(raw.activeTimer) ? raw.activeTimer : null,
     library: isObject(raw.library) ? raw.library : { general: [], specific: [], tags: [] },
     createdAt: typeof raw.createdAt === "string" ? raw.createdAt : base.createdAt,
@@ -161,7 +163,7 @@ async function serveStatic(req, res) {
     res.writeHead(200, {
       "Content-Type": MIME[ext] || "application/octet-stream",
       "Content-Length": data.length,
-      "Cache-Control": ext === ".html" ? "no-store" : "public, max-age=3600",
+      "Cache-Control": ext === ".html" ? "no-store" : "no-cache",
     });
     res.end(data);
   } catch {

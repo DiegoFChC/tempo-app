@@ -1,0 +1,7 @@
+# Registros personales (package.json sí se sube)
+data/*
+!data/.gitkeep
+
+# Sistema y dependencias
+.DS_Store
+node_modules/

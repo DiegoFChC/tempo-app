@@ -8,6 +8,7 @@
   const App = global.Tempo;
   const U = App.Utils;
   const S = App.State;
+  const C = App.Schedule;
 
   const $ = (id) => document.getElementById(id);
 
@@ -32,6 +33,7 @@
     renderThemeFilter();
     renderDataLists();
     renderThemeTools();
+    renderDailyQuick();
     renderLibrary();
     renderThemes();
     renderLog();
@@ -53,10 +55,125 @@
 
     $("statToday").textContent = U.formatDuration(todayTotal);
     $("statTodayMeta").textContent = today.length
-      ? `${U.pluralize(today.length, "entrada", "entradas")}`
+      ? `${U.pluralize(today.length, "entrada", "entradas")} · ${goalNote(todayTotal)}`
       : "Sin registros todavía";
+
+    const goal = $("goalInput");
+    if (document.activeElement !== goal) goal.value = S.getState().goalHours;
     $("statWeek").textContent = U.formatDuration(week);
     $("statAvg").textContent = average ? U.formatDuration(average) : "—";
+  }
+
+  function goalNote(total) {
+    const { goalHours } = S.getState();
+    const diff = Math.round(goalHours * 60 - total / 60);
+    if (!diff) return `meta de ${U.formatDuration(goalHours * 3600)} completa`;
+    return diff > 0
+      ? `faltan ${U.formatDuration(diff * 60)}`
+      : `${U.formatDuration(-diff * 60)} sobre la meta`;
+  }
+
+  function renderDailyQuick() {
+    const host = $("dailyQuick");
+    const templates = S.quickMeetings();
+
+    host.hidden = !templates.length;
+    host.innerHTML = templates
+      .map(
+        ({ label, entry }) => `
+          <button type="button" class="quick-chip" data-daily="${U.escapeHTML(entry.id)}" title="Rellena el formulario con esta reunión; solo cambia la hora">
+            <i class="quick-chip__dot" style="--hue:${U.hueFromString(entry.generalTheme)}"></i>
+            <span class="quick-chip__name">+ ${label} ${U.escapeHTML(entry.generalTheme)}</span>
+            <span class="quick-chip__count">${C.formatTime(entry.start)}</span>
+          </button>`
+      )
+      .join("");
+  }
+
+  function entryLabel(entry) {
+    const name = entry.description || entry.specificTheme || entry.generalTheme || "Sin tema";
+    return name.length > 48 ? `${name.slice(0, 47)}…` : name;
+  }
+
+  function entryRange(entry) {
+    return C.formatRange(entry.start, U.endTime(entry.start, entry.durationSec));
+  }
+
+  function conflictText([a, b]) {
+    return `${entryRange(a)} (${entryLabel(a)}) se cruza con ${entryRange(b)} (${entryLabel(b)})`;
+  }
+
+  // Vista previa bajo las horas del formulario.
+  function plan(host, item, result) {
+    const lines = [];
+
+    if (item.flexible) {
+      const { lunch } = C.plan({ ...item, lunch: item.lunch }, result.entries.filter(C.isFixed));
+      const parts = result.own
+        .map((entry) => `<span class="plan__part">${entryRange(entry)}</span>`)
+        .join("");
+
+      lines.push(
+        parts
+          ? `<div class="plan__parts">${parts}</div>`
+          : '<p class="plan__warn">No queda tiempo libre en ese rango.</p>'
+      );
+      if (lunch) {
+        lines.push(
+          `<p>Almuerzo: ${C.formatRange(U.minutesToTime(lunch.start), U.minutesToTime(lunch.end))}</p>`
+        );
+      }
+    }
+
+    for (const block of result.adjusted) {
+      lines.push(
+        `<p>El bloque de ${C.formatRange(block.start, block.end)} (${U.escapeHTML(entryLabel(block))}) se acomodará solo.</p>`
+      );
+    }
+
+    for (const pair of result.conflicts.slice(0, 3)) {
+      lines.push(`<p class="plan__warn">${U.escapeHTML(conflictText(pair))}</p>`);
+    }
+    if (result.conflicts.length && !item.flexible) {
+      lines.push('<button type="button" class="link" data-use-flex>Ajustar esta entrada a los huecos</button>');
+    }
+
+    host.hidden = !lines.length;
+    host.innerHTML = lines.join("");
+  }
+
+  // Vista previa del texto pegado: cómo queda cada día completo.
+  function pastePreview(host, parsed, result) {
+    const problems = parsed.problems
+      .map((item) => `<li>Línea ${item.line}: ${U.escapeHTML(item.message)}</li>`)
+      .join("");
+    const conflicts = result
+      ? result.conflicts.map((pair) => `<li>${U.escapeHTML(conflictText(pair))}</li>`).join("")
+      : "";
+    const dates = Array.from(new Set(parsed.items.map((item) => item.date))).sort();
+
+    const days = result
+      ? dates
+          .map((date) => {
+            const entries = result.entries
+              .filter((entry) => entry.date === date)
+              .sort((a, b) => a.start.localeCompare(b.start));
+            const total = U.sumDurations(entries);
+            const rows = entries
+              .map((entry) => {
+                const isNew = result.own.includes(entry);
+                return `<li class="${isNew ? "is-new" : ""}"><span>${entryRange(entry)}</span><span>${U.escapeHTML([entry.generalTheme, entryLabel(entry)].join(" · "))}${isNew ? "" : " (ya registrada)"}</span></li>`;
+              })
+              .join("");
+            return `<section><h3>${U.escapeHTML(U.formatLongDate(date))}<span>${U.formatDuration(total)} · ${goalNote(total)}</span></h3><ul class="paste-rows">${rows}</ul></section>`;
+          })
+          .join("")
+      : "";
+
+    host.innerHTML =
+      (problems ? `<ul class="paste-problems">${problems}</ul>` : "") +
+      (conflicts ? `<ul class="paste-problems paste-problems--warn">${conflicts}</ul>` : "") +
+      days;
   }
 
   function renderFilterState() {
@@ -285,6 +402,7 @@
     const entries = S.filteredEntries();
     const total = U.sumDurations(entries);
     const groups = S.groupEntries(entries, { groupSameDay });
+    addCoveredBlocks(groups);
     const visibleCount = groups.reduce((sum, group) => sum + group.entries.length, 0);
 
     const toggle = $("groupSameToggle");
@@ -300,6 +418,56 @@
     }
 
     $("dayList").innerHTML = groups.map((group) => daySection(group, groupSameDay)).join("");
+  }
+
+  // Un bloque sin ningún hueco no tiene entradas: hay que mostrarlo para poder editarlo.
+  function addCoveredBlocks(groups) {
+    const { db, filters } = S.getState();
+    if (filters.query.trim() || filters.general !== "all") return;
+
+    const from = S.rangeStart(filters.range);
+    const used = new Set(db.entries.map((entry) => entry.blockId));
+
+    for (const block of db.blocks) {
+      if (used.has(block.id) || (from && block.date < from)) continue;
+      const group = groups.find((item) => item.date === block.date);
+      if (group) (group.covered = group.covered || []).push(block);
+    }
+  }
+
+  function dayNotices(group) {
+    const covered = (group.covered || []).map(
+      (block) => `
+        <div class="day-notice">
+          <span>El bloque de ${C.formatRange(block.start, block.end)} (${U.escapeHTML(entryLabel(block))}) no tiene huecos libres.</span>
+          <button type="button" class="link" data-action="edit" data-id="${U.escapeHTML(block.id)}">Editar</button>
+          <button type="button" class="link" data-action="delete" data-id="${U.escapeHTML(block.id)}">Eliminar</button>
+        </div>`
+    );
+
+    const pairs = C.conflicts(S.getState().db.entries.filter((entry) => entry.date === group.date));
+    if (!pairs.length) return covered.join("");
+
+    // Lo normal es que el bloque largo sea el que debe ceder.
+    const longest = pairs.flat().reduce((a, b) => (b.durationSec > a.durationSec ? b : a));
+    const action = longest.blockId
+      ? `<button type="button" class="link" data-action="edit" data-id="${U.escapeHTML(longest.id)}">Editar el bloque</button>`
+      : `<button type="button" class="link" data-action="make-flex" data-id="${U.escapeHTML(longest.id)}">Ajustar ${entryRange(longest)} a los huecos</button>`;
+
+    return (
+      covered.join("") +
+      `<div class="day-notice day-notice--warn" title="${U.escapeHTML(pairs.map(conflictText).join("\n"))}">
+        <span>${U.pluralize(pairs.length, "cruce", "cruces")} de horario: ese tiempo se está contando doble.</span>
+        ${action}
+      </div>`
+    );
+  }
+
+  function flexPill(entry) {
+    const block = entry.blockId ? S.getItem(entry.blockId) : null;
+    return block
+      ? `<span class="entry-group-pill" title="Parte del bloque de ${C.formatRange(block.start, block.end)}. Se acomoda sola.">Ajustable</span>`
+      : "";
   }
 
   function emptyState() {
@@ -323,6 +491,12 @@
       </div>`;
   }
 
+  // Con filtros activos el total del día es parcial y no se compara con la meta.
+  function isWholeDay() {
+    const { filters } = S.getState();
+    return !filters.query.trim() && filters.general === "all";
+  }
+
   function daySection(group, grouped) {
     const info = U.dayInfo(group.date);
     const count = group.rawCount;
@@ -339,9 +513,10 @@
           </div>
           <div class="day__total">
             <strong>${U.formatDuration(group.total)}</strong>
-            <span>${U.pluralize(count, "entrada", "entradas")}${groupedNote}</span>
+            <span>${U.pluralize(count, "entrada", "entradas")}${groupedNote}${isWholeDay() ? ` · ${goalNote(group.total)}` : ""}</span>
           </div>
         </header>
+        ${dayNotices(group)}
         <div class="day__entries">
           ${group.entries.map((entry) => entryRow(entry, grouped)).join("")}
         </div>
@@ -416,11 +591,11 @@
     return `
       <article class="entry" style="--hue:${hue}">
         <div class="entry__time">
-          <span class="entry__start">${U.escapeHTML(entry.start)}</span>
-          <span class="entry__end">${U.escapeHTML(end)}</span>
+          <span class="entry__start">${C.formatTime(entry.start)}</span>
+          <span class="entry__end">${C.formatTime(end)}</span>
         </div>
         <div class="entry__main">
-          <div class="entry__tags">${tags.join("")}</div>
+          <div class="entry__tags">${tags.join("")}${flexPill(entry)}</div>
           ${description}
           ${keywords}
         </div>
@@ -449,11 +624,11 @@
     return `
       <article class="entry entry--child" style="--hue:${hue}">
         <div class="entry__time">
-          <span class="entry__start">${U.escapeHTML(entry.start)}</span>
-          <span class="entry__end">${U.escapeHTML(end)}</span>
+          <span class="entry__start">${C.formatTime(entry.start)}</span>
+          <span class="entry__end">${C.formatTime(end)}</span>
         </div>
         <div class="entry__main">
-          <div class="entry__child-label">Entrada individual</div>
+          <div class="entry__child-label">${entry.blockId ? "Parte de un bloque ajustable" : "Entrada individual"}</div>
           ${description}
           ${tags}
         </div>
@@ -486,7 +661,7 @@
 
     bar.hidden = false;
     $("runningTitle").textContent = theme || "Sin tema";
-    $("runningSince").textContent = `En curso desde las ${U.pad2(started.getHours())}:${U.pad2(started.getMinutes())}`;
+    $("runningSince").textContent = `En curso desde las ${C.formatTime(`${started.getHours()}:${U.pad2(started.getMinutes())}`)}`;
     $("runningElapsed").textContent = U.formatTimer(S.elapsedSeconds(timer));
   }
 
@@ -501,5 +676,5 @@
       : "Sin conexión con el servidor · revisa el contenedor";
   }
 
-  App.Render = { all, themeTools: renderThemeTools, library: renderLibrary };
+  App.Render = { all, themeTools: renderThemeTools, library: renderLibrary, plan, pastePreview, conflictText };
 })(window);

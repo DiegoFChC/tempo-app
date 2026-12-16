@@ -59,7 +59,7 @@
     });
   }
 
-  function toast(message, type = "success", duration = 3400) {
+  function toast(message, type = "success", duration = 3400, action = null) {
     const host = $("toasts");
     if (!host) return;
 
@@ -75,6 +75,19 @@
     text.textContent = message;
 
     element.append(dot, text);
+
+    if (action) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "link";
+      button.textContent = action.label;
+      button.addEventListener("click", () => {
+        element.remove();
+        action.onClick();
+      });
+      element.append(button);
+    }
+
     host.appendChild(element);
 
     global.setTimeout(() => {

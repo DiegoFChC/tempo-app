@@ -9,9 +9,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/base.css">
-  <link rel="stylesheet" href="css/layout.css">
-  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/base.css?v=2">
+  <link rel="stylesheet" href="css/layout.css?v=2">
+  <link rel="stylesheet" href="css/components.css?v=2">
 </head>
 <body>
   <div class="app">
@@ -41,6 +41,7 @@
         <div class="today-card__rows">
           <div><span>Esta semana</span><strong id="statWeek">0 min</strong></div>
           <div title="Promedio de los días con registros"><span>Media por día</span><strong id="statAvg">—</strong></div>
+          <div><label for="goalInput">Meta diaria (horas)</label><input class="goal-input" type="number" id="goalInput" min="1" max="24" step="0.5"></div>
         </div>
       </section>
 
@@ -111,6 +112,10 @@
             <p>Añade una entrada manual o pon el cronómetro en marcha.</p>
           </div>
           <div class="composer__tools">
+            <button type="button" class="btn btn--soft btn--sm" id="pasteBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v2H9zM9 11h6M9 15h4"/></svg>
+              Pegar texto
+            </button>
             <button type="button" class="btn btn--soft btn--sm" id="libraryBtn">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 5.5v15"/><path d="M8 7h8M8 11h6"/></svg>
               Biblioteca
@@ -120,6 +125,7 @@
         </div>
 
         <form id="entryForm" novalidate>
+          <div class="daily-quick" id="dailyQuick" role="group" aria-label="Repetir una reunión" hidden></div>
           <div class="form-grid form-grid--time">
             <label class="field field--date">
               <span class="field__label">Fecha</span>
@@ -127,17 +133,37 @@
             </label>
             <label class="field">
               <span class="field__label">Inicio</span>
-              <input class="input" type="time" id="fStart" step="60" required>
+              <input class="input input--time" type="text" id="fStart" placeholder="8:00 AM" autocomplete="off" spellcheck="false" title="Escribe 8, 830, 5pm o 15:00">
             </label>
             <label class="field">
               <span class="field__label">Fin</span>
-              <input class="input" type="time" id="fEnd" step="60">
+              <input class="input input--time" type="text" id="fEnd" placeholder="5:00 PM" autocomplete="off" spellcheck="false" title="Escribe 8, 830, 5pm o 15:00">
             </label>
             <div class="field field--static">
               <span class="field__label">Duración</span>
               <div class="duration-badge" id="durationPreview">—</div>
             </div>
           </div>
+
+          <div class="flex-row">
+            <label class="toggle" title="Deja fuera el almuerzo y las demás entradas del día, y se reacomoda si cambian">
+              <input type="checkbox" id="fFlex">
+              <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span>
+              <span class="toggle__label">Ajustar a los huecos del día</span>
+            </label>
+            <div class="flex-row__lunch" id="fLunchField" hidden>
+              <label for="fLunch">Almuerzo</label>
+              <select class="select select--sm" id="fLunch">
+                <option value="auto">Automático (1 PM o 12 PM)</option>
+                <option value="12:00">12:00 PM</option>
+                <option value="13:00">1:00 PM</option>
+                <option value="custom">Otra hora…</option>
+                <option value="none">Sin almuerzo</option>
+              </select>
+              <input class="input input--time" type="text" id="fLunchTime" placeholder="2:30 PM" autocomplete="off" aria-label="Hora del almuerzo" hidden>
+            </div>
+          </div>
+          <div class="plan" id="fPlan" aria-live="polite" hidden></div>
 
           <div class="form-grid form-grid--themes">
             <div class="field">
@@ -245,8 +271,8 @@
     <form id="editForm" novalidate>
       <header class="dialog__head">
         <div>
-          <h2>Editar entrada</h2>
-          <p>Ajusta los detalles del registro.</p>
+          <h2 id="editTitle">Editar entrada</h2>
+          <p id="editSubtitle">Ajusta los detalles del registro.</p>
         </div>
         <button type="button" class="icon-btn" data-close-dialog aria-label="Cerrar">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
@@ -261,17 +287,37 @@
           </label>
           <label class="field">
             <span class="field__label">Inicio</span>
-            <input class="input" type="time" id="eStart" step="60" required>
+            <input class="input input--time" type="text" id="eStart" placeholder="8:00 AM" autocomplete="off" spellcheck="false" title="Escribe 8, 830, 5pm o 15:00">
           </label>
           <label class="field">
             <span class="field__label">Fin</span>
-            <input class="input" type="time" id="eEnd" step="60">
+            <input class="input input--time" type="text" id="eEnd" placeholder="5:00 PM" autocomplete="off" spellcheck="false" title="Escribe 8, 830, 5pm o 15:00">
           </label>
           <div class="field field--static">
             <span class="field__label">Duración</span>
             <div class="duration-badge" id="eDuration">—</div>
           </div>
         </div>
+
+        <div class="flex-row">
+          <label class="toggle" title="Deja fuera el almuerzo y las demás entradas del día, y se reacomoda si cambian">
+            <input type="checkbox" id="eFlex">
+            <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span>
+            <span class="toggle__label">Ajustar a los huecos del día</span>
+          </label>
+          <div class="flex-row__lunch" id="eLunchField" hidden>
+            <label for="eLunch">Almuerzo</label>
+            <select class="select select--sm" id="eLunch">
+              <option value="auto">Automático (1 PM o 12 PM)</option>
+              <option value="12:00">12:00 PM</option>
+              <option value="13:00">1:00 PM</option>
+              <option value="custom">Otra hora…</option>
+              <option value="none">Sin almuerzo</option>
+            </select>
+            <input class="input input--time" type="text" id="eLunchTime" placeholder="2:30 PM" autocomplete="off" aria-label="Hora del almuerzo" hidden>
+          </div>
+        </div>
+        <div class="plan" id="ePlan" aria-live="polite" hidden></div>
 
         <div class="form-grid form-grid--themes">
           <label class="field">
@@ -305,6 +351,33 @@
         <div class="dialog__actions">
           <button type="button" class="btn btn--ghost" data-close-dialog>Cancelar</button>
           <button type="submit" class="btn btn--primary">Guardar cambios</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="pasteDialog" class="dialog dialog--paste">
+    <form id="pasteForm" novalidate>
+      <header class="dialog__head">
+        <div>
+          <h2>Pegar registros</h2>
+          <p>Una línea por registro. El orden no importa y puedes pegar varios días.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+
+      <div class="dialog__body">
+        <p class="paste-help"><code>horas | tema general | tema específico | descripción | #etiquetas</code><br>Solo las horas y el tema general son obligatorios. Un <code>*</code> después de las horas hace que el bloque se ajuste a los huecos. <button type="button" class="link" id="pasteExampleBtn">Usar un ejemplo</button></p>
+        <textarea class="input textarea paste-input" id="pasteInput" rows="8" spellcheck="false" aria-label="Texto con los registros"></textarea>
+        <div id="pastePreview" class="paste-preview" aria-live="polite"></div>
+      </div>
+
+      <footer class="dialog__foot dialog__foot--end">
+        <div class="dialog__actions">
+          <button type="button" class="btn btn--ghost" data-close-dialog>Cancelar</button>
+          <button type="submit" class="btn btn--primary" id="pasteSaveBtn" disabled>Guardar</button>
         </div>
       </footer>
     </form>
@@ -460,12 +533,14 @@
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
-  <script defer src="js/utils.js"></script>
-  <script defer src="js/storage.js"></script>
-  <script defer src="js/state.js"></script>
-  <script defer src="js/timer.js"></script>
-  <script defer src="js/render.js"></script>
-  <script defer src="js/ui.js"></script>
-  <script defer src="js/app.js"></script>
+  <script defer src="js/utils.js?v=2"></script>
+  <script defer src="js/schedule.js?v=2"></script>
+  <script defer src="js/storage.js?v=2"></script>
+  <script defer src="js/state.js?v=2"></script>
+  <script defer src="js/paste.js?v=2"></script>
+  <script defer src="js/timer.js?v=2"></script>
+  <script defer src="js/render.js?v=2"></script>
+  <script defer src="js/ui.js?v=2"></script>
+  <script defer src="js/app.js?v=2"></script>
 </body>
 </html>

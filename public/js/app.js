@@ -8,6 +8,7 @@
   const App = global.Tempo;
   const U = App.Utils;
   const S = App.State;
+  const C = App.Schedule;
   const R = App.Render;
   const T = App.Timer;
   const UI = App.UI;
@@ -18,6 +19,7 @@
     date: "fDate",
     start: "fStart",
     end: "fEnd",
+    lunch: "fLunchTime",
     general: "fGeneral",
   };
 
@@ -25,9 +27,14 @@
     date: "eDate",
     start: "eStart",
     end: "eEnd",
+    lunch: "eLunchTime",
     general: "eGeneral",
   };
 
+  // Prefijo de los campos de cada formulario y su etiqueta de duración.
+  const BADGES = { f: "durationPreview", e: "eDuration" };
+
+  let daily = null; // { durationMin } mientras el formulario viene de una daily
   let editingId = null;
   let editOriginal = null;
   let themeEditing = null;
@@ -43,6 +50,7 @@
 
     setFormDefaults();
     bindComposer();
+    bindPaste();
     bindThemeLibrary();
     bindFilters();
     bindLog();
@@ -55,6 +63,8 @@
     S.subscribe(() => {
       R.all();
       renderSyncStatus();
+      updateMainPreview();
+      if (editingId) refreshPlan("e");
     });
 
     lastSavedDbAt = S.getState().db.updatedAt;
@@ -89,11 +99,13 @@
 
   function updateClock() {
     const now = new Date();
-    $("liveClock").textContent = `${U.pad2(now.getHours())}:${U.pad2(now.getMinutes())}`;
-    $("liveSeconds").textContent = `:${U.pad2(now.getSeconds())}`;
+    const [time, half] = C.formatTime(U.currentTime()).split(" ");
+    $("liveClock").textContent = time;
+    $("liveSeconds").textContent = `:${U.pad2(now.getSeconds())} ${half}`;
 
     const today = U.todayISO();
     if (today !== clockDate) {
+      if ($("fDate").value === clockDate) $("fDate").value = today;
       clockDate = today;
       R.all();
     }
@@ -101,22 +113,142 @@
 
   /* ---------- Formulario principal ---------- */
 
-  function setFormDefaults() {
-    $("fDate").value = U.todayISO();
-    $("fStart").value = U.roundedCurrentTime(5);
-    $("fEnd").value = "";
-    updatePreview($("fStart"), $("fEnd"), $("durationPreview"));
+  function setTime(id, value) {
+    $(id).value = value ? C.formatTime(value) : "";
   }
 
-  function resetComposer() {
+  function readTimes(prefix) {
+    const start = C.parseTime($(`${prefix}Start`).value);
+    return { start, end: C.parseEndTime($(`${prefix}End`).value, start) };
+  }
+
+  function readLunch(prefix) {
+    const choice = $(`${prefix}Lunch`).value;
+    return choice === "custom" ? C.parseTime($(`${prefix}LunchTime`).value) : choice;
+  }
+
+  function setFlex(prefix, flexible, lunch = "auto") {
+    const select = $(`${prefix}Lunch`);
+    const known = Array.from(select.options).some((option) => option.value === lunch);
+
+    $(`${prefix}Flex`).checked = flexible;
+    select.value = known ? lunch : "custom";
+    setTime(`${prefix}LunchTime`, known ? "" : lunch);
+  }
+
+  function readForm(prefix) {
+    return {
+      date: $(`${prefix}Date`).value,
+      ...readTimes(prefix),
+      flexible: $(`${prefix}Flex`).checked,
+      lunch: readLunch(prefix),
+      generalTheme: $(`${prefix}General`).value.trim(),
+      specificTheme: $(`${prefix}Specific`).value.trim(),
+      description: $(`${prefix}Description`).value.trim(),
+      tags: parseTagsInput($(`${prefix}Tags`).value),
+    };
+  }
+
+  // Conserva la duración exacta (con segundos o cruzando medianoche) si no se tocaron las horas.
+  function withDuration(prefix, item) {
+    const untouched =
+      prefix === "e" &&
+      editOriginal &&
+      !editOriginal.flexible &&
+      ["date", "start", "end"].every((key) => item[key] === editOriginal[key]);
+
+    return {
+      ...item,
+      durationSec: untouched
+        ? editOriginal.durationSec
+        : (U.timeToMinutes(item.end) - U.timeToMinutes(item.start)) * 60,
+    };
+  }
+
+  function refreshPlan(prefix) {
+    const item = withDuration(prefix, readForm(prefix));
+    const badge = $(BADGES[prefix]);
+    const host = $(`${prefix}Plan`);
+
+    $(`${prefix}LunchField`).hidden = !item.flexible;
+    $(`${prefix}LunchTime`).hidden = $(`${prefix}Lunch`).value !== "custom";
+    badge.classList.remove("is-valid", "is-invalid");
+
+    const empty = !$(`${prefix}Start`).value.trim() || !$(`${prefix}End`).value.trim();
+    const usable =
+      item.start && item.end && item.durationSec > 0 && (!item.flexible || item.end > item.start);
+
+    if (empty || !usable) {
+      badge.textContent = empty ? "—" : "Horas no válidas";
+      badge.classList.toggle("is-invalid", !empty);
+      host.hidden = true;
+      return;
+    }
+
+    const ready = U.isValidISODate(item.date) && (!item.flexible || item.lunch);
+    const result = ready ? S.simulate([item], prefix === "e" ? editingId : null) : null;
+
+    if (!result) {
+      badge.textContent = "—";
+      host.hidden = true;
+      return;
+    }
+
+    badge.textContent = U.formatDuration(U.sumDurations(result.own));
+    badge.classList.add(result.own.length ? "is-valid" : "is-invalid");
+    R.plan(host, item, result);
+  }
+
+  function updateMainPreview() {
+    refreshPlan("f");
+  }
+
+  function bindTimeFields(prefix) {
+    for (const name of ["Start", "End", "LunchTime"]) {
+      const input = $(`${prefix}${name}`);
+      input.addEventListener("input", () => refreshPlan(prefix));
+      input.addEventListener("focus", () => input.select());
+      // Al salir, muestra cómo se entendió la hora: "5" pasa a "5:00 PM".
+      input.addEventListener("change", () => {
+        const value = name === "End" ? readTimes(prefix).end : C.parseTime(input.value);
+        if (value) input.value = C.formatTime(value);
+        refreshPlan(prefix);
+      });
+    }
+
+    for (const name of ["Date", "Flex", "Lunch"]) {
+      $(`${prefix}${name}`).addEventListener("change", () => {
+        refreshPlan(prefix);
+        if (name === "Lunch" && $(`${prefix}Lunch`).value === "custom") $(`${prefix}LunchTime`).focus();
+      });
+    }
+
+    $(`${prefix}Plan`).addEventListener("click", (event) => {
+      if (!event.target.closest("[data-use-flex]")) return;
+      $(`${prefix}Flex`).checked = true;
+      refreshPlan(prefix);
+    });
+  }
+
+  function setFormDefaults() {
+    $("fDate").value = U.todayISO();
+    setTime("fStart", U.roundedCurrentTime(5));
+    setTime("fEnd", "");
+    setFlex("f", false);
+    updateMainPreview();
+  }
+
+  // Conserva la fecha y sigue donde terminó la anterior: así se registra un día de corrido.
+  function resetComposer(nextStart) {
     $("entryForm")
       .querySelectorAll(".is-invalid")
       .forEach((element) => element.classList.remove("is-invalid"));
 
+    daily = null;
     $("formError").textContent = "";
-    $("fDate").value = U.todayISO();
-    $("fStart").value = U.roundedCurrentTime(5);
-    $("fEnd").value = "";
+    setTime("fStart", nextStart || U.roundedCurrentTime(5));
+    setTime("fEnd", "");
+    setFlex("f", false);
     $("fGeneral").value = "";
     $("fSpecific").value = "";
     $("fDescription").value = "";
@@ -130,38 +262,142 @@
   function bindComposer() {
     $("entryForm").addEventListener("submit", handleManualSave);
     $("entryForm").addEventListener("input", (event) => clearFieldError(event, "formError"));
-    $("fStart").addEventListener("input", updateMainPreview);
-    $("fEnd").addEventListener("input", updateMainPreview);
+    // Antes de bindTimeFields: la vista previa debe ver ya el fin desplazado.
+    $("fStart").addEventListener("input", shiftDailyEnd);
+    $("fEnd").addEventListener("input", () => {
+      daily = null;
+    });
+    $("fDate").addEventListener("change", () => {
+      if (daily) $("fDescription").value = dailyDescription($("fDescription").value);
+    });
+    bindTimeFields("f");
+    $("dailyQuick").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-daily]");
+      if (button) fillDaily(button.dataset.daily);
+    });
+    $("goalInput").addEventListener("change", (event) => {
+      if (!S.setDailyGoal(event.target.value)) event.target.value = S.getState().goalHours;
+    });
     $("startTimerBtn").addEventListener("click", handleStartTimer);
     $("stopTimerBtn").addEventListener("click", handleStopTimer);
     $("cancelTimerBtn").addEventListener("click", handleCancelTimer);
   }
 
-  function updateMainPreview() {
-    updatePreview($("fStart"), $("fEnd"), $("durationPreview"));
+  /* ---------- Daily rápida ---------- */
+
+  // "Reunion daily 14-12" pasa a llevar el día y mes del formulario.
+  function dailyDescription(text) {
+    const [, month, day] = ($("fDate").value || U.todayISO()).split("-");
+    return text.replace(/\b\d{1,2}([-/])\d{1,2}\b/, `${day}$1${month}`);
   }
 
-  function updatePreview(startInput, endInput, badge) {
-    const start = U.timeToMinutes(startInput.value);
-    const end = U.timeToMinutes(endInput.value);
+  function fillDaily(id) {
+    const entry = S.getEntry(id);
+    if (!entry) return;
 
-    badge.classList.remove("is-valid", "is-invalid");
+    daily = { durationMin: Math.max(1, Math.round(entry.durationSec / 60)) };
+    $("formError").textContent = "";
+    setTime("fStart", entry.start);
+    setTime("fEnd", U.endTime(entry.start, entry.durationSec));
+    setFlex("f", false);
+    $("fGeneral").value = entry.generalTheme;
+    $("fSpecific").value = entry.specificTheme;
+    $("fDescription").value = dailyDescription(entry.description);
+    $("fTags").value = tagsToInput(entry.tags);
 
-    if (!startInput.value || !endInput.value) {
-      badge.textContent = "—";
-      return null;
+    updateMainPreview();
+    R.themeTools();
+    $("fStart").focus();
+  }
+
+  // Al mover el inicio de una daily, el fin la sigue hasta que se edite a mano.
+  function shiftDailyEnd() {
+    const start = C.parseTime($("fStart").value);
+    if (!daily || !start) return;
+    setTime("fEnd", U.minutesToTime(U.timeToMinutes(start) + daily.durationMin));
+  }
+
+  /* ---------- Pegar texto ---------- */
+
+  const PASTE_EXAMPLE = [
+    "almuerzo 1pm",
+    "8:00-8:20am | Onix interno | Reuniones | Reunion daily | #Daily",
+    "9:30-9:45am | PayComp | Reuniones | Reunion daily | #Daily",
+    "8am-5pm* | PayComp | Desarrollo de tareas Jira | Ajustes del módulo | #Jira #Backend",
+  ];
+
+  function readPaste() {
+    const parsed = App.Paste.parse($("pasteInput").value, $("fDate").value || U.todayISO());
+    const names = S.getThemeNames();
+    const known = (list, name) =>
+      list.find((item) => item.toLocaleLowerCase("es") === name.toLocaleLowerCase("es")) || name;
+
+    // "paycomp" y "PayComp" deben ser el mismo tema.
+    for (const item of parsed.items) {
+      item.generalTheme = known(names.general, item.generalTheme);
+      item.specificTheme = known(names.specific, item.specificTheme);
+      item.tags = item.tags.map((tag) => known(names.tags, tag));
     }
 
-    if (start === null || end === null || end <= start) {
-      badge.textContent = "Horas no válidas";
-      badge.classList.add("is-invalid");
-      return null;
-    }
+    return { parsed, result: parsed.items.length ? S.simulate(parsed.items) : null };
+  }
 
-    const seconds = (end - start) * 60;
-    badge.textContent = U.formatDuration(seconds);
-    badge.classList.add("is-valid");
-    return seconds;
+  function refreshPaste() {
+    const { parsed, result } = readPaste();
+    const button = $("pasteSaveBtn");
+
+    R.pastePreview($("pastePreview"), parsed, result);
+    button.disabled = !result || parsed.problems.length > 0;
+    button.textContent = !parsed.items.length
+      ? "Guardar"
+      : result && result.conflicts.length
+        ? "Guardar con cruces"
+        : `Guardar ${U.pluralize(parsed.items.length, "registro", "registros")}`;
+  }
+
+  function bindPaste() {
+    const dialog = $("pasteDialog");
+
+    $("pasteBtn").addEventListener("click", () => {
+      refreshPaste();
+      dialog.showModal();
+      $("pasteInput").focus();
+    });
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+    $("pasteInput").addEventListener("input", refreshPaste);
+    $("pasteExampleBtn").addEventListener("click", () => {
+      const [year, month, day] = ($("fDate").value || U.todayISO()).split("-");
+      const example = [`${day}/${month}/${year}`, ...PASTE_EXAMPLE].join("\n");
+      const current = $("pasteInput").value.trim();
+      $("pasteInput").value = current ? `${current}\n\n${example}` : example;
+      refreshPaste();
+      $("pasteInput").focus();
+    });
+    $("pasteForm").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const { parsed } = readPaste();
+      if (!parsed.items.length || parsed.problems.length) return;
+      if (!S.saveItems(parsed.items)) return;
+
+      dialog.close();
+      $("pasteInput").value = "";
+      savedToast(`${U.pluralize(parsed.items.length, "registro guardado", "registros guardados")}.`);
+      ensureVisible(parsed.items.map((item) => item.date).sort()[0]);
+    });
+  }
+
+  function savedToast(message) {
+    // Solo se puede deshacer lo último: los botones anteriores ya no valen.
+    document.querySelectorAll(".toast .link").forEach((button) => button.remove());
+    UI.toast(message, "success", 7000, {
+      label: "Deshacer",
+      onClick: () =>
+        S.undo()
+          ? UI.toast("Cambio deshecho.", "info")
+          : UI.toast("Ya no se puede deshacer: hubo cambios después.", "info"),
+    });
   }
 
   /* ---------- Biblioteca de temas ---------- */
@@ -600,18 +836,6 @@
     return Array.isArray(tags) ? tags.join(", ") : "";
   }
 
-  function readMainForm() {
-    return {
-      date: $("fDate").value,
-      start: $("fStart").value,
-      end: $("fEnd").value,
-      generalTheme: $("fGeneral").value.trim(),
-      specificTheme: $("fSpecific").value.trim(),
-      description: $("fDescription").value.trim(),
-      tags: parseTagsInput($("fTags").value),
-    };
-  }
-
   function validateEntry(data, options = {}) {
     if (!U.isValidISODate(data.date)) {
       return { field: "date", message: "Elige una fecha válida." };
@@ -621,11 +845,15 @@
     const end = U.timeToMinutes(data.end);
 
     if (start === null) {
-      return { field: "start", message: "Indica la hora de inicio." };
+      return { field: "start", message: "Indica la hora de inicio, por ejemplo: 8:00 AM." };
     }
 
     if (end === null) {
-      return { field: "end", message: "Indica la hora de fin." };
+      return { field: "end", message: "Indica la hora de fin, por ejemplo: 5:00 PM." };
+    }
+
+    if (data.flexible && !data.lunch) {
+      return { field: "lunch", message: "Indica la hora del almuerzo." };
     }
 
     if (!options.allowWrap && end <= start) {
@@ -660,41 +888,56 @@
     if (error) error.textContent = "";
   }
 
-  function handleManualSave(event) {
-    event.preventDefault();
+  // Valida, pregunta si hay cruces y guarda. Devuelve el resultado o null.
+  async function saveForm(prefix, errorId, fields) {
+    $(errorId).textContent = "";
 
-    const error = $("formError");
-    error.textContent = "";
-
-    const data = readMainForm();
-    const problem = validateEntry(data);
+    const replaceId = prefix === "e" ? editingId : null;
+    const item = withDuration(prefix, readForm(prefix));
+    // Solo una entrada existente sin tocar puede cruzar medianoche (viene del cronómetro).
+    const problem = validateEntry(item, { allowWrap: !item.flexible && item.durationSec > 0 });
 
     if (problem) {
-      showError("formError", MAIN_FIELDS, problem.field, problem.message);
-      return;
+      showError(errorId, fields, problem.field, problem.message);
+      return null;
     }
 
-    const durationSec = (U.timeToMinutes(data.end) - U.timeToMinutes(data.start)) * 60;
-
-    const entry = S.addEntry({
-      date: data.date,
-      start: data.start,
-      durationSec,
-      generalTheme: data.generalTheme,
-      specificTheme: data.specificTheme,
-      description: data.description,
-      tags: data.tags,
-    });
-
-    if (!entry) {
-      $("formError").textContent = "No se pudo guardar la entrada. Revisa los datos.";
-      return;
+    const preview = S.simulate([item], replaceId);
+    if (!preview || !preview.own.length) {
+      $(errorId).textContent = preview
+        ? "No queda tiempo libre en ese rango: ya está ocupado por otras entradas."
+        : "No se pudo guardar la entrada. Revisa los datos.";
+      return null;
     }
 
-    UI.toast(`Entrada guardada · ${U.formatDuration(entry.durationSec)}`);
+    if (preview.conflicts.length) {
+      const ok = await UI.confirm({
+        title: "Hay horas que se cruzan",
+        message: `${R.conflictText(preview.conflicts[0])}. Ese tiempo se contaría doble.`,
+        confirmLabel: "Guardar igual",
+      });
+      if (!ok) return null;
+    }
 
-    resetComposer();
-    ensureVisible(entry.date);
+    const result = S.saveItems([item], replaceId);
+    return result && { ...result, item };
+  }
+
+  async function handleManualSave(event) {
+    event.preventDefault();
+
+    const result = await saveForm("f", "formError", MAIN_FIELDS);
+    if (!result) return;
+
+    const total = U.formatDuration(U.sumDurations(result.own));
+    savedToast(
+      result.item.flexible
+        ? `Bloque guardado · ${total} en ${U.pluralize(result.own.length, "parte", "partes")}`
+        : `Entrada guardada · ${total}${result.adjusted.length ? " · bloque reacomodado" : ""}`
+    );
+
+    resetComposer(result.item.flexible ? "" : result.item.end);
+    ensureVisible(result.item.date);
   }
 
   function ensureVisible(date) {
@@ -743,8 +986,9 @@
     ensureVisible(entry.date);
 
     $("fDate").value = U.todayISO();
-    $("fStart").value = U.currentTime();
-    $("fEnd").value = "";
+    daily = null;
+    setTime("fStart", U.currentTime());
+    setTime("fEnd", "");
     $("fDescription").value = "";
     $("fTags").value = "";
     updateMainPreview();
@@ -805,6 +1049,7 @@
       }
       if (action === "reuse") reuseEntry(button.dataset.id);
       if (action === "edit") openEdit(button.dataset.id);
+      if (action === "make-flex") openEdit(button.dataset.id, true);
       if (action === "delete") requestDelete(button.dataset.id);
       if (action === "reset-filters") S.resetFilters();
     });
@@ -812,34 +1057,31 @@
 
   /* ---------- Edición ---------- */
 
-  function openEdit(id) {
-    const entry = S.getEntry(id);
-    if (!entry) return;
+  function openEdit(id, makeFlexible) {
+    const item = S.getItem(id);
+    if (!item) return;
 
-    editingId = id;
-    editOriginal = {
-      date: entry.date,
-      start: entry.start,
-      end: U.endTime(entry.start, entry.durationSec),
-      durationSec: entry.durationSec,
-    };
+    editingId = item.id;
+    editOriginal = item;
 
-    $("eDate").value = entry.date;
-    $("eStart").value = entry.start;
-    $("eEnd").value = editOriginal.end;
-    $("eGeneral").value = entry.generalTheme;
-    $("eSpecific").value = entry.specificTheme;
-    $("eDescription").value = entry.description;
-    $("eTags").value = tagsToInput(entry.tags);
+    $("editTitle").textContent = item.flexible ? "Editar bloque ajustable" : "Editar entrada";
+    $("editSubtitle").textContent = item.flexible
+      ? "Los cambios se aplican a todas las partes del bloque."
+      : "Ajusta los detalles del registro.";
+    $("eDate").value = item.date;
+    setTime("eStart", item.start);
+    setTime("eEnd", item.end);
+    setFlex("e", item.flexible || Boolean(makeFlexible), item.lunch);
+    $("eGeneral").value = item.generalTheme;
+    $("eSpecific").value = item.specificTheme;
+    $("eDescription").value = item.description;
+    $("eTags").value = tagsToInput(item.tags);
     $("editError").textContent = "";
+    $("editForm")
+      .querySelectorAll(".is-invalid")
+      .forEach((element) => element.classList.remove("is-invalid"));
 
-    updatePreview($("eStart"), $("eEnd"), $("eDuration"));
-
-    // Muestra la duración exacta guardada (puede incluir segundos) hasta que
-    // el usuario toque las horas.
-    $("eDuration").textContent = U.formatDuration(entry.durationSec);
-    $("eDuration").classList.remove("is-invalid");
-    $("eDuration").classList.add("is-valid");
+    refreshPlan("e");
 
     const dialog = $("editDialog");
     if (!dialog.open) dialog.showModal();
@@ -866,16 +1108,7 @@
 
     $("editForm").addEventListener("submit", handleEditSave);
     $("editForm").addEventListener("input", (event) => clearFieldError(event, "editError"));
-    $("eStart").addEventListener("input", () => {
-      updatePreview($("eStart"), $("eEnd"), $("eDuration"));
-    });
-    $("eEnd").addEventListener("input", () => {
-      updatePreview($("eStart"), $("eEnd"), $("eDuration"));
-    });
-
-    $("eDate").addEventListener("change", () => {
-      updatePreview($("eStart"), $("eEnd"), $("eDuration"));
-    });
+    bindTimeFields("e");
 
     $("deleteEntryBtn").addEventListener("click", () => {
       const id = editingId;
@@ -884,70 +1117,24 @@
     });
   }
 
-  function handleEditSave(event) {
+  async function handleEditSave(event) {
     event.preventDefault();
-
     if (!editingId) return;
 
-    $("editError").textContent = "";
-
-    const data = {
-      date: $("eDate").value,
-      start: $("eStart").value,
-      end: $("eEnd").value,
-      generalTheme: $("eGeneral").value.trim(),
-      specificTheme: $("eSpecific").value.trim(),
-      description: $("eDescription").value.trim(),
-      tags: parseTagsInput($("eTags").value),
-    };
-
-    const problem = validateEntry(data, {
-      allowWrap: Boolean(
-        editOriginal &&
-          data.date === editOriginal.date &&
-          data.start === editOriginal.start &&
-          data.end === editOriginal.end
-      ),
-    });
-    if (problem) {
-      showError("editError", EDIT_FIELDS, problem.field, problem.message);
-      return;
-    }
-
-    let durationSec = (U.timeToMinutes(data.end) - U.timeToMinutes(data.start)) * 60;
-
-    if (
-      editOriginal &&
-      data.date === editOriginal.date &&
-      data.start === editOriginal.start &&
-      data.end === editOriginal.end
-    ) {
-      durationSec = editOriginal.durationSec;
-    }
-
-    const updated = S.updateEntry(editingId, {
-      date: data.date,
-      start: data.start,
-      durationSec,
-      generalTheme: data.generalTheme,
-      specificTheme: data.specificTheme,
-      description: data.description,
-      tags: data.tags,
-    });
-
-    if (!updated) {
-      $("editError").textContent = "No se pudo actualizar la entrada.";
-      return;
-    }
+    const result = await saveForm("e", "editError", EDIT_FIELDS);
+    if (!result) return;
 
     $("editDialog").close();
-    UI.toast("Cambios guardados.");
-    ensureVisible(updated.date);
+    savedToast(result.adjusted.length ? "Cambios guardados · bloque reacomodado" : "Cambios guardados.");
+    ensureVisible(result.item.date);
   }
 
   function reuseEntry(id) {
-    const entry = S.getEntry(id);
+    const entry = S.getItem(id);
     if (!entry) return;
+
+    daily = null;
+    setFlex("f", entry.flexible, entry.lunch);
 
     $("entryForm")
       .querySelectorAll(".is-invalid")
@@ -973,21 +1160,23 @@
   }
 
   async function requestDelete(id) {
-    const entry = S.getEntry(id);
+    const entry = S.getItem(id);
     if (!entry) return;
 
     const label = entry.generalTheme || entry.specificTheme || "esta entrada";
     const ok = await UI.confirm({
-      title: "Eliminar entrada",
-      message: `Se eliminará “${label}” del ${U.formatShortDate(entry.date)}. Esta acción no se puede deshacer.`,
+      title: entry.flexible ? "Eliminar bloque" : "Eliminar entrada",
+      message: entry.flexible
+        ? `Se eliminará el bloque completo de ${C.formatRange(entry.start, entry.end)} (“${label}”) del ${U.formatShortDate(entry.date)}, con todas sus partes.`
+        : `Se eliminará “${label}” del ${U.formatShortDate(entry.date)}.`,
       confirmLabel: "Eliminar",
       danger: true,
     });
 
     if (!ok) return;
 
-    S.deleteEntry(id);
-    UI.toast("Entrada eliminada.", "info");
+    S.deleteItem(id);
+    savedToast(entry.flexible ? "Bloque eliminado." : "Entrada eliminada.");
   }
 
   /* ---------- Datos: exportar, importar, borrar ---------- */
@@ -1069,7 +1258,7 @@
     }
 
     if (lastSavedAt) {
-      const t = U.pad2(lastSavedAt.getHours()) + ":" + U.pad2(lastSavedAt.getMinutes());
+      const t = C.formatTime(`${lastSavedAt.getHours()}:${U.pad2(lastSavedAt.getMinutes())}`);
       note.textContent = `Guardado en servidor · ${t}`;
       note.classList.add("is-ok");
     } else {
