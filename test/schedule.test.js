@@ -179,3 +179,102 @@ test("señala la línea con error", () => {
   const { problems } = Paste.parse("31/02/2026\n5pm-8am | X\n8-9 |\nhola\nalmuerzo 1pm\n* 8-9 | X", DAY);
   assert.deepEqual(problems.map((p) => p.line), [1, 2, 3, 4, 5, 6]);
 });
+
+test("exporta e importa solo el periodo elegido, con sus etiquetas", () => {
+  S.saveItems([
+    work({ tags: ["Nueva"] }),
+    meeting("09:00", "10:00", { tags: ["Daily"] }),
+    meeting("09:00", "10:00", { date: "2026-12-15", tags: ["Otra"] }),
+  ]);
+  const { db } = S.getState();
+  const day = Storage.sliceDB(db, { from: DAY, to: DAY });
+  assert.ok(day.entries.length && day.entries.every((e) => e.date === DAY));
+  assert.equal(day.blocks.length, 1);
+  assert.equal(Storage.sliceDB(db, { from: "2026-12-15", to: "2026-12-15" }).blocks.length, 0);
+  assert.equal(Storage.sliceDB(db).entries.length, db.entries.length);
+
+  // Volver a importar el día corregido no toca los demás.
+  const copy = JSON.parse(JSON.stringify(day));
+  copy.blocks[0].description = "Corregido";
+  copy.blocks[0].updatedAt = "2099-01-01T00:00:00.000Z";
+  const total = db.entries.length;
+  const result = S.importDB(Storage.parseImport(JSON.stringify(copy)));
+  assert.deepEqual([result.added, result.updated], [0, 1]);
+  assert.equal(S.getState().db.entries.length, total);
+  assert.ok(S.getState().db.entries.some((e) => e.description === "Corregido"));
+});
+
+test("guarda las etiquetas nuevas en la biblioteca", () => {
+  S.saveItems([work({ tags: ["Nueva", "nueva", "Jira"] })]);
+  assert.deepEqual(S.getLibrary().tags, ["Nueva", "Jira"]);
+
+  const file = { entries: [{ ...meeting("09:00", "10:00"), tags: ["WOPR"] }] };
+  S.importDB(Storage.parseImport(JSON.stringify(file)));
+  assert.ok(S.libraryHas("tags", "WOPR"));
+
+  // Una etiqueta usada que no está guardada también sale en el JSON.
+  S.removeTheme("tags", "WOPR");
+  assert.ok(Storage.sliceDB(S.getState().db).library.tags.includes("WOPR"));
+});
+
+test("crea, modifica y elimina tareas repetidas", () => {
+  S.saveItems([meeting("09:30", "09:40", { description: "Reunion daily 14-12", tags: ["Daily"] })]);
+  assert.deepEqual(S.getRecurring().map((t) => [t.name, t.start, t.end]), [["Daily PayComp", "09:30", "09:40"]]);
+
+  const item = S.saveRecurring({ name: "Andrés", start: "15:00", end: "15:30", generalTheme: "PayComp", tags: ["Nueva"] });
+  assert.equal(S.getRecurring().length, 2);
+  assert.ok(S.libraryHas("tags", "Nueva"));
+  S.saveRecurring({ ...item, end: "16:00" }, item.id);
+  assert.equal(S.getRecurring().find((t) => t.id === item.id).end, "16:00");
+  assert.equal(S.saveRecurring({ ...item, end: "14:00" }, item.id), null);
+
+  const copy = Storage.parseImport(JSON.stringify(S.getState().db));
+  assert.equal(copy.recurring.length, 2);
+  for (const { id } of S.getRecurring()) S.removeRecurring(id);
+  // Eliminadas todas, la daily del registro no vuelve a proponerse sola.
+  assert.deepEqual(S.getRecurring(), []);
+});
+
+test("al importar compara y respeta lo elegido", () => {
+  S.saveItems([
+    meeting("09:00", "10:00", { description: "Igual", tags: ["A", "B"] }),
+    meeting("11:00", "12:00", { description: "Viejo", tags: ["A"] }),
+    meeting("14:00", "15:00", { description: "Otro", tags: ["A"] }),
+  ]);
+  const load = () => Storage.parseImport(JSON.stringify(file));
+  const file = JSON.parse(JSON.stringify(S.getState().db));
+  const at = (start, list = file.entries) => list.find((e) => e.start === start);
+  Object.assign(at("09:00"), { tags: ["B", "A"], updatedAt: "2099-01-01T00:00:00.000Z" });
+  Object.assign(at("11:00"), { description: "Nuevo", tags: ["B"] });
+  Object.assign(at("14:00"), { id: "otro-id", description: "Recreado" });
+
+  const { added, same, conflicts } = S.compareImport(load());
+  assert.deepEqual([added.length, same, conflicts.length], [0, 1, 2]);
+  assert.deepEqual(conflicts[0].fields.map((f) => f.key), ["Descripción"]);
+  assert.ok(conflicts[0].tagsDiffer && !conflicts[1].tagsDiffer);
+
+  S.importDB(load(), new Map([
+    [conflicts[0].id, { use: "current", joinTags: true }],
+    ["otro-id", { use: "incoming" }],
+  ]));
+  const { entries } = S.getState().db;
+  assert.equal(entries.length, 3);
+  assert.equal(at("11:00", entries).description, "Viejo");
+  assert.deepEqual(at("11:00", entries).tags, ["A", "B"]);
+  assert.equal(at("14:00", entries).id, "otro-id");
+});
+
+test("ordena las etiquetas por uso y recuerda su último día", () => {
+  S.saveItems([
+    meeting("09:00", "10:00", { tags: ["Jira", "SCRUM-1"] }),
+    meeting("09:00", "10:00", { date: "2026-12-15", tags: ["Jira"] }),
+  ]);
+  assert.deepEqual(S.tagOptions(), [
+    { name: "Jira", count: 2, last: "2026-12-15" },
+    { name: "SCRUM-1", count: 1, last: DAY },
+  ]);
+  S.removeTheme("tags", "SCRUM-1");
+  assert.equal(S.tagOptions().length, 1);
+  assert.equal(S.tagOptions(true).length, 2);
+  assert.ok(U.isTicket("SCRUM-260") && !U.isTicket("Atlas re-design"));
+});

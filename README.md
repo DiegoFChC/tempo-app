@@ -48,9 +48,11 @@ SQLite sería útil si fueran muchos usuarios o consultas complejas; aquí no ap
 1. Corre el contenedor y abre <http://localhost:43871>.
 2. Pulsa **Importar** en la barra lateral.
 3. Selecciona tu JSON guardado.
-4. Tempo combina entradas y temas con los actuales. Si una entrada tiene el mismo `id`, se conserva la más reciente.
+4. Tempo combina entradas y temas con los actuales. Lo que está igual no se toca. Si un registro es distinto (mismo `id`, o mismo día y hora de inicio), eliges cuál dejar y puedes juntar las etiquetas de los dos.
 
-También puedes **Descargar JSON** cuando quieras: es el mismo documento que usa el backend.
+Al importar y al exportar eliges el periodo: todo, hoy, 7 o 30 días, un día o un rango de fechas. Importar un periodo solo combina esos días; el resto de tu registro no cambia.
+
+El JSON incluye siempre tu biblioteca completa y las etiquetas en uso. Las etiquetas nuevas se guardan solas en la biblioteca al registrar o importar.
 
 ## Registrar rápido
 
@@ -89,12 +91,13 @@ almuerzo 1pm
 
 - Entradas con fecha, inicio, fin, duración calculada, tema general, tema específico, descripción y **etiquetas opcionales** (palabras clave separadas por comas).
 - Cronómetro en vivo.
-- Botones para repetir la última daily y la última reunión con cliente de cada tema: rellenan el formulario y solo cambias la hora.
+- Tareas repetidas (dailies, reunión con Andrés…) que creas, editas y eliminas. Cada una es un botón que rellena el formulario; solo ajustas la hora.
 - Meta diaria configurable (8 h por defecto), con lo que falta o sobra cada día.
 - Deshacer al guardar, editar, pegar o eliminar.
 - Totales por día, total de hoy, semana actual y media diaria.
 - Distribución por temas.
 - Búsqueda y filtros por texto, tema y periodo (Hoy, 7 días, 30 días, Todo).
+- Selector de etiquetas con búsqueda: separa las generales de los tickets (`SCRUM-260`), con los más recientes primero, y crea las que falten.
 - Etiquetas opcionales por entrada: se muestran como palabras clave en una fila aparte de la card, no junto a los temas principales.
 - Biblioteca de temas y etiquetas: guardar, renombrar, eliminar, vaciar y reutilizar. Las etiquetas se guardan por separado y puedes aplicar varias a la vez con un clic.
 - Reutilizar una entrada mantiene su fecha original.

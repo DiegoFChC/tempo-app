@@ -75,18 +75,101 @@
 
   function renderDailyQuick() {
     const host = $("dailyQuick");
-    const templates = S.quickMeetings();
+    const templates = S.getRecurring();
 
-    host.hidden = !templates.length;
+    renderRecurringList(templates);
     host.innerHTML = templates
       .map(
-        ({ label, entry }) => `
-          <button type="button" class="quick-chip" data-daily="${U.escapeHTML(entry.id)}" title="Rellena el formulario con esta reunión; solo cambia la hora">
-            <i class="quick-chip__dot" style="--hue:${U.hueFromString(entry.generalTheme)}"></i>
-            <span class="quick-chip__name">+ ${label} ${U.escapeHTML(entry.generalTheme)}</span>
-            <span class="quick-chip__count">${C.formatTime(entry.start)}</span>
+        (item) => `
+          <button type="button" class="quick-chip" data-daily="${U.escapeHTML(item.id)}" title="Rellena el formulario con ${U.escapeHTML(item.name)}">
+            <i class="quick-chip__dot" style="--hue:${U.hueFromString(item.generalTheme)}"></i>
+            <span class="quick-chip__name">+ ${U.escapeHTML(item.name)}</span>
+            <span class="quick-chip__count">${C.formatTime(item.start)}</span>
           </button>`
       )
+      .concat(
+        `<button type="button" class="quick-chip quick-chip--more" data-open-recurring>${
+          templates.length ? "Editar repetidas" : "+ Crear tarea repetida"
+        }</button>`
+      )
+      .join("");
+  }
+
+  function renderRecurringList(templates) {
+    $("recurringList").innerHTML = templates.length
+      ? templates
+          .map(
+            (item) => `
+          <li class="recurring-item">
+            <div class="recurring-item__body">
+              <strong>${U.escapeHTML(item.name)}</strong>
+              <span>${C.formatRange(item.start, item.end)} · ${U.escapeHTML(
+                [item.generalTheme, item.specificTheme].filter(Boolean).join(" / ")
+              )}</span>
+            </div>
+            <button type="button" class="btn btn--ghost btn--sm" data-edit-recurring="${U.escapeHTML(item.id)}">Editar</button>
+            <button type="button" class="btn btn--danger-ghost btn--sm" data-remove-recurring="${U.escapeHTML(item.id)}" aria-label="Eliminar ${U.escapeHTML(item.name)}">Eliminar</button>
+          </li>`
+          )
+          .join("")
+      : `<li class="library-empty">Aún no tienes tareas repetidas. Crea la primera aquí abajo.</li>`;
+  }
+
+  /* ---------- Importar: registros distintos ---------- */
+
+  function tagList(tags, others) {
+    const keys = new Set(others.map((tag) => tag.toLocaleLowerCase("es")));
+    return tags.length
+      ? tags
+          .map(
+            (tag) =>
+              `<span class="merge-tag${keys.has(tag.toLocaleLowerCase("es")) ? "" : " is-only"}">${U.escapeHTML(tag)}</span>`
+          )
+          .join("")
+      : `<span class="merge-empty">Sin etiquetas</span>`;
+  }
+
+  function importConflicts(host, conflicts, choices) {
+    host.innerHTML = conflicts
+      .map((conflict, index) => {
+        const choice = choices.get(conflict.id);
+        const final = S.resolveConflict(conflict, choice);
+        const side = (use, title) => {
+          const other = use === "current" ? "incoming" : "current";
+          const rows = conflict.fields
+            .map(
+              (field) =>
+                `<span class="merge-side__key">${field.key}</span><span>${U.escapeHTML(field[use] || "(vacío)")}</span>`
+            )
+            .join("");
+          const tags = conflict.tagsDiffer
+            ? `<span class="merge-side__key">Etiquetas</span><span class="merge-tags">${tagList(conflict[use].tags, conflict[other].tags)}</span>`
+            : "";
+          return `
+            <label class="merge-side${choice.use === use ? " is-active" : ""}">
+              <span class="merge-side__head">
+                <input type="radio" name="merge-${index}" value="${use}" data-merge="${index}"${choice.use === use ? " checked" : ""}>
+                <strong>${title}</strong>${conflict.newer === use ? "<em>más reciente</em>" : ""}
+              </span>
+              ${rows}${tags}
+            </label>`;
+        };
+
+        return `
+          <section class="merge">
+            <h3>${U.formatShortDate(conflict.current.date)} · ${C.formatTime(conflict.current.start)}</h3>
+            <div class="merge__sides">${side("current", "El que ya está")}${side("incoming", "El que viene")}</div>
+            ${
+              conflict.tagsDiffer
+                ? `<label class="merge__join"><input type="checkbox" data-merge-tags="${index}"${choice.joinTags ? " checked" : ""}> Juntar las etiquetas de los dos</label>`
+                : ""
+            }
+            <p class="merge__final"><b>Quedaría:</b> ${C.formatRange(
+              final.start,
+              final.lunch ? final.end : U.endTime(final.start, final.durationSec)
+            )} · ${U.escapeHTML(final.description || final.generalTheme)} <span class="merge-tags">${tagList(final.tags, final.tags)}</span></p>
+          </section>`;
+      })
       .join("");
   }
 
@@ -229,40 +312,22 @@
       .sort((a, b) => b.count - a.count || collator.compare(a.name, b.name));
   }
 
-  function parseTagList(value) {
-    const seen = new Set();
-    const list = [];
-
-    for (const raw of String(value || "").split(",")) {
-      const name = raw.trim().slice(0, 40);
-      const key = name.toLocaleLowerCase("es");
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      list.push(name);
-    }
-
-    return list;
-  }
-
   function themeFieldConfig(type) {
     if (type === "general") {
       return { inputId: "fGeneral", hostId: "generalQuick", label: "tema general" };
     }
-    if (type === "specific") {
-      return { inputId: "fSpecific", hostId: "specificQuick", label: "tema específico" };
-    }
-    return { inputId: "fTags", hostId: "tagsQuick", label: "etiqueta" };
+    return { inputId: "fSpecific", hostId: "specificQuick", label: "tema específico" };
   }
 
   function renderThemeTools() {
     const usage = S.getThemeUsage();
 
-    for (const type of THEME_TYPES) {
+    // Las etiquetas tienen su propio selector (tags.js).
+    for (const type of ["general", "specific"]) {
       const config = themeFieldConfig(type);
       const input = $(config.inputId);
       const host = $(config.hostId);
       const items = sortedLibrary(type, usage);
-      const currentTags = type === "tags" ? parseTagList(input.value) : [];
 
       if (!items.length) {
         host.hidden = true;
@@ -275,14 +340,8 @@
         host.innerHTML =
           visible
             .map((item) => {
-              const active =
-                type === "tags" &&
-                currentTags.some(
-                  (tag) => tag.toLocaleLowerCase("es") === item.name.toLocaleLowerCase("es")
-                );
-
               return `
-                <button type="button" class="quick-chip${active ? " is-active" : ""}" data-pick-theme="${type}" data-input="${config.inputId}" data-name="${U.escapeHTML(item.name)}" aria-pressed="${active ? "true" : "false"}" title="Usar “${U.escapeHTML(item.name)}”">
+                <button type="button" class="quick-chip" data-pick-theme="${type}" data-input="${config.inputId}" data-name="${U.escapeHTML(item.name)}" title="Usar “${U.escapeHTML(item.name)}”">
                   <i class="quick-chip__dot" style="--hue:${U.hueFromString(item.name)}"></i>
                   <span class="quick-chip__name">${U.escapeHTML(item.name)}</span>
                   ${item.count ? `<span class="quick-chip__count">${item.count}</span>` : ""}
@@ -297,8 +356,7 @@
       const save = document.querySelector(`[data-save-theme="${type}"]`);
       if (!save) continue;
 
-      const values =
-        type === "tags" ? parseTagList(input.value) : [input.value.trim()].filter(Boolean);
+      const values = [input.value.trim()].filter(Boolean);
       const pending = values.filter((value) => !S.libraryHas(type, value));
       const saved = values.length > 0 && pending.length === 0;
       const label = save.querySelector("span");
@@ -306,7 +364,7 @@
       save.disabled = !values.length || saved;
       save.classList.toggle("is-saved", saved);
       save.title = !values.length
-        ? `Escribe una ${config.label} para guardarla en la biblioteca`
+        ? `Escribe un ${config.label} para guardarlo en la biblioteca`
         : saved
           ? "Todo está guardado en la biblioteca"
           : "Guardar en la biblioteca";
@@ -334,7 +392,7 @@
           ? '<p class="library-empty">Todavía no hay etiquetas guardadas. Añade varias arriba separadas por comas o guarda las que escribas en el formulario.</p>'
           : '<p class="library-empty">Todavía no hay temas guardados. Añade uno arriba o guarda el que escribas en el formulario.</p>';
       } else {
-        list.innerHTML = items
+        const chips = (group) => group
           .map(
             (item) => `
               <span class="library-chip">
@@ -346,6 +404,12 @@
               </span>`
           )
           .join("");
+        const tickets = isTags ? items.filter((item) => U.isTicket(item.name)) : [];
+        const others = items.filter((item) => !tickets.includes(item));
+
+        list.innerHTML = tickets.length
+          ? `${others.length ? `<span class="tagbox__title">Generales</span>${chips(others)}` : ""}<span class="tagbox__title">Tickets</span>${chips(tickets)}`
+          : chips(items);
       }
 
       if (usedButton) {
@@ -676,5 +740,6 @@
       : "Sin conexión con el servidor · revisa el contenedor";
   }
 
-  App.Render = { all, themeTools: renderThemeTools, library: renderLibrary, plan, pastePreview, conflictText };
+  App.Render = {
+    importConflicts, all, themeTools: renderThemeTools, library: renderLibrary, plan, pastePreview, conflictText };
 })(window);
