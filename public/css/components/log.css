@@ -373,6 +373,22 @@
   -webkit-box-orient: vertical;
 }
 
+/* Las que no caben se abren con un clic (render.js les pone can-toggle). */
+.entry__desc.can-toggle {
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.entry__desc.can-toggle:hover {
+  color: var(--text-soft);
+}
+
+.entry__desc.is-open {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+}
+
 .entry__aside {
   display: flex;
   align-items: center;

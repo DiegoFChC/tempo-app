@@ -167,6 +167,47 @@ function renderLog() {
   }
 
   $("dayList").innerHTML = groups.map((group) => daySection(group, groupSameDay)).join("");
+  markClamped();
+}
+
+/* ---------- Descripciones largas: se cortan y se abren con un clic ---------- */
+
+// Las que están abiertas (por id de la entrada). Duran lo que la sesión.
+const openDescriptions = new Set();
+
+function descriptionHTML(text, key) {
+  if (!text) return "";
+  const open = openDescriptions.has(key);
+  return `<p class="entry__desc${open ? " is-open" : ""}" data-desc-key="${U.escapeHTML(key)}">${U.escapeHTML(text)}</p>`;
+}
+
+// Solo se pueden abrir las que no caben (o las que ya están abiertas).
+function markClamped(root = $("dayList")) {
+  for (const p of root.querySelectorAll(".entry__desc")) {
+    const open = p.classList.contains("is-open");
+    const can = open || p.scrollHeight > p.clientHeight + 1;
+    p.classList.toggle("can-toggle", can);
+    if (can) {
+      p.tabIndex = 0;
+      p.setAttribute("role", "button");
+      p.setAttribute("aria-expanded", open ? "true" : "false");
+      p.title = open ? "Ver menos" : "Ver todo";
+    } else {
+      p.removeAttribute("tabindex");
+      p.removeAttribute("role");
+      p.removeAttribute("aria-expanded");
+      p.removeAttribute("title");
+    }
+  }
+}
+
+function toggleDescription(p) {
+  const key = p.dataset.descKey;
+  const open = !openDescriptions.has(key);
+  if (open) openDescriptions.add(key);
+  else openDescriptions.delete(key);
+  p.classList.toggle("is-open", open);
+  markClamped(p.parentElement);
 }
 
 // Un bloque sin ningún hueco no tiene entradas: hay que mostrarlo para poder editarlo.
@@ -291,9 +332,7 @@ function entryRow(entry, grouped) {
     tags.push('<span class="tag tag--muted">Sin tema</span>');
   }
 
-  const description = entry.description
-    ? `<p class="entry__desc">${U.escapeHTML(entry.description)}</p>`
-    : "";
+  const description = descriptionHTML(entry.description, isGroup ? `g:${entry._groupKey}` : entry.id);
 
   const keywords = Array.isArray(entry.tags) && entry.tags.length
     ? `<div class="entry__keywords" aria-label="Etiquetas opcionales">${entry.tags
@@ -366,9 +405,7 @@ function childEntryRow(entry, hue) {
           .map((tag) => `<span class="entry-keyword">${U.escapeHTML(tag)}</span>`)
           .join("")}</div>`
     : "";
-  const description = entry.description
-    ? `<p class="entry__desc">${U.escapeHTML(entry.description)}</p>`
-    : "";
+  const description = descriptionHTML(entry.description, entry.id);
 
   return `
       <article class="entry entry--child" style="--hue:${hue}">
@@ -425,4 +462,4 @@ function renderSaveNote() {
     : "Sin conexión con el servidor · revisa el contenedor";
 }
 
-export const Render = { all, ICONS, goalNote, entryLabel, entryRange, conflictText };
+export const Render = { all, ICONS, goalNote, entryLabel, entryRange, conflictText, markClamped, toggleDescription };

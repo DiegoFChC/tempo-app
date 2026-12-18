@@ -124,7 +124,35 @@ function bindFilters() {
 }
 
 function bindLog() {
+  // Descripción larga: clic (o Enter/espacio) para verla completa y otra vez para cortarla.
+  // Si se está seleccionando texto para copiarlo, no se abre ni se cierra.
+  $("dayList").addEventListener("keydown", (event) => {
+    const desc = event.target.closest(".entry__desc.can-toggle");
+    if (!desc || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    R.toggleDescription(desc);
+  });
+
+  // Si cambia el ancho (o carga la fuente), cambia qué descripciones no caben.
+  let pending = false;
+  const remeasure = () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      R.markClamped();
+    });
+  };
+  globalThis.addEventListener("resize", remeasure);
+  document.fonts?.ready.then(remeasure);
+
   $("dayList").addEventListener("click", (event) => {
+    const desc = event.target.closest(".entry__desc.can-toggle");
+    if (desc) {
+      if (!String(globalThis.getSelection())) R.toggleDescription(desc);
+      return;
+    }
+
     const button = event.target.closest("button[data-action]");
     if (!button) return;
 
