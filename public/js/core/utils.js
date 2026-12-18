@@ -189,6 +189,36 @@
     return /^[a-z][a-z0-9]*-\d+$/i.test(name);
   }
 
+  // Clave para comparar nombres: "PayComp " y "paycomp" son el mismo.
+  function textKey(value) {
+    return String(value == null ? "" : value).trim().toLocaleLowerCase("es");
+  }
+
+  // Nombres sin vacíos ni repetidos (según textKey), en su orden. skip: nombres que ya existen.
+  function uniqueNames(list, { clean = (value) => String(value || "").trim(), max = Infinity, skip = [] } = {}) {
+    const seen = new Set(skip.map(textKey));
+    const names = [];
+
+    for (const item of list || []) {
+      if (names.length >= max) break;
+      const name = clean(item);
+      const key = textKey(name);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      names.push(name);
+    }
+
+    return names;
+  }
+
+  // "Jira, Backend" → ["Jira", "Backend"]
+  function splitList(text) {
+    return String(text || "")
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+
   function escapeHTML(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, (character) => {
       switch (character) {
@@ -223,14 +253,6 @@
     return `${count} ${count === 1 ? singular : plural}`;
   }
 
-  function debounce(fn, delay) {
-    let handle = null;
-    return function debounced(...args) {
-      global.clearTimeout(handle);
-      handle = global.setTimeout(() => fn.apply(this, args), delay);
-    };
-  }
-
   App.Utils = {
     pad2,
     capitalize,
@@ -253,10 +275,12 @@
     sumDurations,
     hueFromString,
     isTicket,
+    textKey,
+    uniqueNames,
+    splitList,
     escapeHTML,
     uid,
     clamp,
     pluralize,
-    debounce,
   };
 })(window);

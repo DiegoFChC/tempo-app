@@ -1400,13 +1400,13 @@
 
     try {
       if (format === "csv") {
-        App.Storage.downloadCSV(db, period);
+        App.Export.downloadCSV(db, period);
         UI.toast("CSV descargado.");
       } else if (format === "xlsx") {
-        App.Storage.downloadXLSX(db, period);
+        App.Export.downloadXLSX(db, period);
         UI.toast("Excel descargado.");
       } else {
-        App.Storage.downloadJSON(db, period);
+        App.Export.downloadJSON(db, period);
         UI.toast("JSON descargado.");
       }
 
@@ -1537,7 +1537,7 @@
 
     if (!ok) return;
 
-    App.Storage.download(db);
+    App.Export.downloadJSON(db);
     S.clearEntries();
     UI.toast("Registros borrados. Se descargó una copia de seguridad.", "info", 5000);
   }

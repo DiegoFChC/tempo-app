@@ -8,7 +8,10 @@ global.fetch = async (url, options) =>
   options && options.method === "PUT"
     ? { ok: true, json: async () => ({ ok: true }) }
     : { ok: true, json: async () => ({}) };
-for (const file of ["utils", "schedule", "storage", "state", "paste"]) {
+for (const file of [
+  "core/utils", "core/schedule", "core/paste", "data/storage", "data/queries",
+  "data/library", "data/records", "data/recurring", "data/importer", "data/state",
+]) {
   require(`../public/js/${file}.js`);
 }
 
