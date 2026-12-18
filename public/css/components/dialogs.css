@@ -75,3 +75,18 @@
   gap: 8px;
   margin-left: auto;
 }
+
+/* Pantallas chicas */
+
+@media (max-width: 720px) {
+  .dialog__head,
+  .dialog__body,
+  .dialog__foot {
+    padding-right: 18px;
+    padding-left: 18px;
+  }
+
+  .dialog__foot {
+    flex-wrap: wrap;
+  }
+}

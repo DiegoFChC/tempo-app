@@ -51,3 +51,18 @@
   background: var(--danger);
   box-shadow: 0 0 0 3px var(--danger-soft);
 }
+
+/* Pantallas chicas */
+
+@media (max-width: 520px) {
+  .toasts {
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    align-items: stretch;
+  }
+
+  .toast {
+    max-width: none;
+  }
+}

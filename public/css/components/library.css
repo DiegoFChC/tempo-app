@@ -275,3 +275,19 @@
   cursor: default;
   opacity: 0.45;
 }
+
+/* Pantallas chicas */
+
+@media (max-width: 520px) {
+  .dialog .library-add {
+    flex-direction: column;
+  }
+
+  .library-add .btn {
+    width: 100%;
+  }
+
+  .library-chip__name {
+    max-width: 120px;
+  }
+}

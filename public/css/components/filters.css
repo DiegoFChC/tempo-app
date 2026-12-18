@@ -116,3 +116,46 @@
   pointer-events: none;
   transform: translateY(-50%);
 }
+
+/* Pantallas chicas */
+
+@media (max-width: 880px) {
+  .filters {
+    flex-wrap: wrap;
+  }
+
+  .search {
+    flex: 1 1 100%;
+  }
+
+  .chips {
+    flex: 1 1 auto;
+  }
+
+  .select-wrap {
+    flex: 1 1 auto;
+  }
+
+  .select {
+    width: 100%;
+  }
+}
+
+@media (max-width: 720px) {
+  .chip {
+    flex: 1;
+    padding: 0 6px;
+  }
+}
+
+@media (max-width: 520px) {
+  .chips {
+    order: 2;
+    width: 100%;
+  }
+
+  .select-wrap {
+    order: 3;
+    width: 100%;
+  }
+}

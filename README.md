@@ -164,7 +164,7 @@ tempo-app/
     │   └── dialogs/           # edit, paste, library, export, import, merge, recurring, theme, confirm
     ├── css/
     │   ├── base/              # variables (colores, espacios) y reset
-    │   ├── layout/            # app, sidebar, main y responsive del layout
+    │   ├── layout/            # app, sidebar y main
     │   └── components/        # un archivo por componente
     └── js/
         ├── core/              # lógica pura, sin pantalla ni datos guardados
@@ -205,7 +205,7 @@ Los módulos de `data/` (salvo `state.js`) reciben la base y no guardan: `state.
 
 Para agregar un diálogo: crea `views/dialogs/nombre.html`, agrega su línea `include` en `index.html` y, si necesita estilos o código, su archivo en `css/components/` y `js/ui/dialogs/`, sumándolo a `views/styles.html` o `views/scripts.html`.
 
-En `css/`, el orden de `views/styles.html` importa: si dos reglas chocan, gana la que se carga después. Los ajustes para pantallas chicas de los componentes siguen juntos en `components/responsive.css`, en el mismo lugar del orden que antes: moverlos a cada componente cambiaría qué regla gana.
+Cada archivo de `css/` tiene todo lo de su parte, incluidos al final sus ajustes para pantallas chicas (`/* Pantallas chicas */`). El orden de `views/styles.html` importa: si dos reglas chocan, gana la que se carga después.
 
 ## Pruebas
 

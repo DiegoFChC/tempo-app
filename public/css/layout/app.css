@@ -1,9 +1,17 @@
 /* ==========================================================================
-   Tempo — layout: shell, sidebar, topbar y responsive
+   Tempo — layout: la cuadrícula de la app (sidebar + contenido)
    ========================================================================== */
 
 .app {
   display: grid;
   grid-template-columns: 286px minmax(0, 1fr);
   min-height: 100vh;
+}
+
+/* Pantallas chicas */
+
+@media (max-width: 980px) {
+  .app {
+    grid-template-columns: 1fr;
+  }
 }

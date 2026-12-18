@@ -410,3 +410,76 @@
     opacity: 1;
   }
 }
+
+/* Pantallas chicas */
+
+@media (max-width: 720px) {
+  .entry,
+  .entry--child {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "time aside"
+      "main main";
+    gap: 8px 12px;
+    padding: 13px 13px 13px 15px;
+  }
+
+  .entry-group__children {
+    margin-left: 10px;
+    padding-left: 10px;
+  }
+
+  .entry__time {
+    grid-area: time;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  .entry__end::before {
+    content: "–";
+    margin-right: 6px;
+    color: var(--text-muted);
+  }
+
+  .entry__main {
+    grid-area: main;
+  }
+
+  .entry__aside {
+    grid-area: aside;
+  }
+
+  .entry__actions {
+    opacity: 1;
+  }
+
+  .entry__duration {
+    min-width: 0;
+    font-size: 11.5px;
+  }
+
+  .day__head {
+    align-items: center;
+  }
+
+  .day__total span {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .log__head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .log__head-left {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .entry__desc {
+    -webkit-line-clamp: 3;
+  }
+}

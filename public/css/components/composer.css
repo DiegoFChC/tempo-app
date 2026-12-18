@@ -199,3 +199,53 @@ input[list]::-webkit-calendar-picker-indicator {
   min-height: 0;
   visibility: hidden;
 }
+
+/* Pantallas chicas */
+
+@media (max-width: 720px) {
+  .composer {
+    padding: 18px;
+  }
+
+  .composer__head p {
+    display: none;
+  }
+
+  .kbd-hint {
+    display: none;
+  }
+
+  .form-grid--time {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .form-grid--themes {
+    grid-template-columns: 1fr;
+  }
+
+  .field--date {
+    grid-column: span 2;
+  }
+
+  .composer__foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .composer__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin-left: 0;
+  }
+
+  .composer__actions .btn {
+    padding: 0 10px;
+  }
+}
+
+@media (max-width: 520px) {
+  .composer__actions {
+    grid-template-columns: 1fr;
+  }
+}

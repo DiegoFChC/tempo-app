@@ -80,3 +80,21 @@
   display: flex;
   gap: 7px;
 }
+
+/* Pantallas chicas */
+
+@media (max-width: 720px) {
+  .running {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+
+  .running__time {
+    font-size: 18px;
+  }
+
+  .running__actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
