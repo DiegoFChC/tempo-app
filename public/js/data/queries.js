@@ -13,10 +13,10 @@ function sortEntries(a, b) {
 }
 
 function rangeStart(range) {
-  const today = U.todayISO();
-  if (range === "7d") return U.addDays(today, -6);
-  if (range === "30d") return U.addDays(today, -29);
-  if (range === "today") return today;
+  const todayISO = U.todayISO();
+  if (range === "7d") return U.addDays(todayISO, -6);
+  if (range === "30d") return U.addDays(todayISO, -29);
+  if (range === "today") return todayISO;
   return null;
 }
 
@@ -134,16 +134,16 @@ function group(entries, options) {
 }
 
 function today(db) {
-  const today = U.todayISO();
-  return db.entries.filter((entry) => entry.date === today);
+  const todayISO = U.todayISO();
+  return db.entries.filter((entry) => entry.date === todayISO);
 }
 
 function weekTotal(db) {
   const from = U.startOfWeekISO();
-  const today = U.todayISO();
+  const todayISO = U.todayISO();
 
   return U.sumDurations(
-    db.entries.filter((entry) => entry.date >= from && entry.date <= today)
+    db.entries.filter((entry) => entry.date >= from && entry.date <= todayISO)
   );
 }
 

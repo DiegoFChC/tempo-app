@@ -25,8 +25,8 @@ function clean(name) {
   return String(name || "").replace(/\s+/g, " ").trim().slice(0, 80);
 }
 
-function create(name, saved = false, updatedAt = new Date().toISOString()) {
-  return { id: U.uid(), name: clean(name), saved, updatedAt };
+function create(name, isSaved = false, updatedAt = new Date().toISOString()) {
+  return { id: U.uid(), name: clean(name), saved: isSaved, updatedAt };
 }
 
 function namesOf(record, type) {

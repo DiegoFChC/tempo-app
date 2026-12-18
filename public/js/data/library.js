@@ -132,8 +132,8 @@ function addMany(db, type, list) {
 
 // Las etiquetas de un registro se guardan solas en la biblioteca. Devuelve cuántas.
 function keepTags(db, records) {
-  const names = U.uniqueNames(records.flatMap((record) => record.tags || []), { clean });
-  return names.filter((name) => keep(db, "tags", name).added).length;
+  const tags = U.uniqueNames(records.flatMap((record) => record.tags || []), { clean });
+  return tags.filter((name) => keep(db, "tags", name).added).length;
 }
 
 // Renombra: el elemento conserva su id y todo lo que lo usa cambia de nombre.
