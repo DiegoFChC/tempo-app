@@ -1,0 +1,24 @@
+  <dialog id="mergeDialog" class="dialog dialog--library">
+    <header class="dialog__head">
+      <div>
+        <h2>¿Qué versión dejas?</h2>
+        <p id="mergeSummary"></p>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+
+    <div class="merge-all">
+      <button type="button" class="btn btn--soft btn--sm" data-merge-all="current">Dejar todo lo que ya está</button>
+      <button type="button" class="btn btn--soft btn--sm" data-merge-all="incoming">Usar todo lo que viene</button>
+    </div>
+    <div class="dialog__body" id="mergeList"></div>
+
+    <footer class="dialog__foot dialog__foot--end">
+      <div class="dialog__actions">
+        <button type="button" class="btn btn--ghost" data-close-dialog>Cancelar</button>
+        <button type="button" class="btn btn--primary" id="mergeConfirm">Importar así</button>
+      </div>
+    </footer>
+  </dialog>

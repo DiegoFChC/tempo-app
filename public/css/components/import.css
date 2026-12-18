@@ -1,0 +1,104 @@
+/* ---------- Importar: elegir versión ---------- */
+
+.merge-all {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 22px 0;
+}
+
+.merge {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 14px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.merge h3 {
+  font-size: 12.5px;
+}
+
+.merge__sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.merge-side {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  color: var(--text-soft);
+  cursor: pointer;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.merge-side.is-active {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+.merge-side__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.merge-side__head em,
+.merge-side__key,
+.merge-empty {
+  font-size: 10.5px;
+  font-style: normal;
+  color: var(--text-muted);
+}
+
+.merge-side__key {
+  margin-top: 4px;
+}
+
+.merge input {
+  accent-color: var(--accent);
+}
+
+.merge-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.merge-tag {
+  padding: 1px 7px;
+  font-size: 11px;
+  background: var(--surface-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-full);
+}
+
+.merge-tag.is-only {
+  color: var(--accent-strong);
+  border-color: var(--accent-line);
+}
+
+.merge__join {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-soft);
+}
+
+.merge__final {
+  line-height: 1.6;
+  color: var(--text-soft);
+}
+
+@media (max-width: 560px) {
+  .merge__sides {
+    grid-template-columns: 1fr;
+  }
+}

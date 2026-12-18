@@ -1,0 +1,65 @@
+  <dialog id="libraryDialog" class="dialog dialog--library">
+    <header class="dialog__head">
+      <div>
+        <h2>Biblioteca de temas y etiquetas</h2>
+        <p>Guarda los temas y las etiquetas que repites y elígelos con un clic al registrar tiempo.</p>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+
+    <div class="dialog__body">
+      <section class="library-group" data-theme-type="general">
+        <header class="library-group__head">
+          <h3>Temas generales</h3>
+          <span class="library-group__count" id="generalLibraryCount">0 guardados</span>
+        </header>
+        <form class="library-add" data-library-form="general">
+          <input class="input" type="text" id="generalLibraryInput" maxlength="80" placeholder="Añadir tema general…" autocomplete="off" aria-label="Nuevo tema general">
+          <button type="submit" class="btn btn--soft btn--sm">Añadir</button>
+        </form>
+        <div class="library-list" id="generalLibraryList"></div>
+        <div class="library-group__foot">
+          <button type="button" class="link" data-add-used="general">Añadir los usados en el registro</button>
+        </div>
+      </section>
+
+      <section class="library-group" data-theme-type="specific">
+        <header class="library-group__head">
+          <h3>Temas específicos</h3>
+          <span class="library-group__count" id="specificLibraryCount">0 guardados</span>
+        </header>
+        <form class="library-add" data-library-form="specific">
+          <input class="input" type="text" id="specificLibraryInput" maxlength="80" placeholder="Añadir tema específico…" autocomplete="off" aria-label="Nuevo tema específico">
+          <button type="submit" class="btn btn--soft btn--sm">Añadir</button>
+        </form>
+        <div class="library-list" id="specificLibraryList"></div>
+        <div class="library-group__foot">
+          <button type="button" class="link" data-add-used="specific">Añadir los usados en el registro</button>
+        </div>
+      </section>
+
+      <section class="library-group" data-theme-type="tags">
+        <header class="library-group__head">
+          <h3>Etiquetas opcionales</h3>
+          <span class="library-group__count" id="tagsLibraryCount">0 guardadas</span>
+        </header>
+        <form class="library-add" data-library-form="tags">
+          <input class="input" type="text" id="tagsLibraryInput" maxlength="600" placeholder="Añadir etiquetas separadas por comas…" autocomplete="off" aria-label="Nuevas etiquetas">
+          <button type="submit" class="btn btn--soft btn--sm">Añadir</button>
+        </form>
+        <div class="library-list" id="tagsLibraryList"></div>
+        <div class="library-group__foot">
+          <button type="button" class="link" data-add-used="tags">Añadir las usadas en el registro</button>
+        </div>
+      </section>
+    </div>
+
+    <footer class="dialog__foot">
+      <button type="button" class="btn btn--danger-ghost" id="clearLibraryBtn">Vaciar biblioteca</button>
+      <div class="dialog__actions">
+        <button type="button" class="btn btn--ghost" data-close-dialog>Cerrar</button>
+      </div>
+    </footer>
+  </dialog>

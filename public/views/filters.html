@@ -1,0 +1,16 @@
+      <section class="filters" aria-label="Filtros del registro">
+        <div class="search">
+          <svg class="search__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="search__input" id="searchInput" type="search" placeholder="Buscar por tema o descripción…" autocomplete="off" aria-label="Buscar entradas">
+        </div>
+        <div class="chips" id="rangeChips" role="group" aria-label="Periodo">
+          <button type="button" class="chip is-active" data-range="today" aria-pressed="true">Hoy</button>
+          <button type="button" class="chip" data-range="7d" aria-pressed="false">7 días</button>
+          <button type="button" class="chip" data-range="30d" aria-pressed="false">30 días</button>
+          <button type="button" class="chip" data-range="all" aria-pressed="false">Todo</button>
+        </div>
+        <label class="select-wrap">
+          <select id="themeFilter" class="select" aria-label="Filtrar por tema general"></select>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </label>
+      </section>

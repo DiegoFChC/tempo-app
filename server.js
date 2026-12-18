@@ -179,6 +179,29 @@ function safeStaticPath(urlPath) {
   return resolved;
 }
 
+// La página se arma por partes: cada línea <!-- include views/... --> se
+// reemplaza por ese archivo de public/ (que a su vez puede incluir otros).
+const INCLUDE = /^[ \t]*<!-- include ([\w./-]+) -->\n/m;
+
+async function renderHTML(filePath, depth = 0) {
+  if (depth > 5) throw new Error("Demasiados include anidados.");
+  const parts = (await fsp.readFile(filePath, "utf8")).split(INCLUDE);
+
+  // split deja en las posiciones impares las rutas incluidas.
+  for (let i = 1; i < parts.length; i += 2) {
+    const target = path.resolve(PUBLIC_DIR, parts[i]);
+    if (!target.startsWith(PUBLIC_DIR + path.sep)) throw new Error(`Include fuera de public/: ${parts[i]}`);
+    try {
+      parts[i] = await renderHTML(target, depth + 1);
+    } catch (error) {
+      if (error.code === "ENOENT") throw new Error(`Falta la parte ${parts[i]}`);
+      throw error;
+    }
+  }
+
+  return parts.join("");
+}
+
 async function serveStatic(req, res) {
   const filePath = safeStaticPath(req.url || "/");
   if (!filePath) return sendText(res, 403, "Forbidden");
@@ -191,9 +214,29 @@ async function serveStatic(req, res) {
     return sendText(res, 404, "Not found");
   }
 
+  const ext = path.extname(target).toLowerCase();
+  if (ext === ".html") {
+    try {
+      await fsp.access(target, fs.constants.F_OK);
+    } catch {
+      return sendText(res, 404, "Not found");
+    }
+    try {
+      const html = Buffer.from(await renderHTML(target), "utf8");
+      res.writeHead(200, {
+        "Content-Type": MIME[ext],
+        "Content-Length": html.length,
+        "Cache-Control": "no-store",
+      });
+      return res.end(html);
+    } catch (error) {
+      console.error("No se pudo armar la página:", error.message);
+      return sendText(res, 500, `No se pudo armar la página: ${error.message}`);
+    }
+  }
+
   try {
     const data = await fsp.readFile(target);
-    const ext = path.extname(target).toLowerCase();
     res.writeHead(200, {
       "Content-Type": MIME[ext] || "application/octet-stream",
       "Content-Length": data.length,
@@ -250,14 +293,21 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-ensureDataFile()
-  .then(() => {
-    server.listen(PORT, "0.0.0.0", () => {
-      console.log(`Tempo running on http://localhost:${PORT}`);
-      console.log(`Data file: ${DATA_PATH}`);
+module.exports = { renderHTML };
+
+// Al importarlo (pruebas) no arranca el servidor.
+if (require.main === module) startServer();
+
+function startServer() {
+  ensureDataFile()
+    .then(() => {
+      server.listen(PORT, "0.0.0.0", () => {
+        console.log(`Tempo running on http://localhost:${PORT}`);
+        console.log(`Data file: ${DATA_PATH}`);
+      });
+    })
+    .catch((error) => {
+      console.error("Failed to start server:", error);
+      process.exit(1);
     });
-  })
-  .catch((error) => {
-    console.error("Failed to start server:", error);
-    process.exit(1);
-  });
+}

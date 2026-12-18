@@ -1,0 +1,8 @@
+/* ---------- Tarjetas ---------- */
+
+.card {
+  background: linear-gradient(180deg, rgba(23, 27, 37, 0.72), rgba(16, 19, 26, 0.62));
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-card);
+}

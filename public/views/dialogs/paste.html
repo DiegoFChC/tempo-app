@@ -1,0 +1,26 @@
+  <dialog id="pasteDialog" class="dialog dialog--paste">
+    <form id="pasteForm" novalidate>
+      <header class="dialog__head">
+        <div>
+          <h2>Pegar registros</h2>
+          <p>Una línea por registro. El orden no importa y puedes pegar varios días.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+
+      <div class="dialog__body">
+        <p class="paste-help"><code>horas | tema general | tema específico | descripción | #etiquetas</code><br>Solo las horas y el tema general son obligatorios. Un <code>*</code> después de las horas hace que el bloque se ajuste a los huecos. <button type="button" class="link" id="pasteExampleBtn">Usar un ejemplo</button></p>
+        <textarea class="input textarea paste-input" id="pasteInput" rows="8" spellcheck="false" aria-label="Texto con los registros"></textarea>
+        <div id="pastePreview" class="paste-preview" aria-live="polite"></div>
+      </div>
+
+      <footer class="dialog__foot dialog__foot--end">
+        <div class="dialog__actions">
+          <button type="button" class="btn btn--ghost" data-close-dialog>Cancelar</button>
+          <button type="submit" class="btn btn--primary" id="pasteSaveBtn" disabled>Guardar</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>

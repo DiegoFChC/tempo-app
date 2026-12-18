@@ -1,0 +1,82 @@
+/* ---------- Temporizador en curso ---------- */
+
+.running {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px;
+  margin-bottom: 18px;
+  overflow: hidden;
+  background:
+    linear-gradient(100deg, rgba(52, 211, 153, 0.11), rgba(52, 211, 153, 0.02) 55%, transparent),
+    var(--surface);
+  border: 1px solid rgba(52, 211, 153, 0.24);
+  border-radius: var(--r-md);
+  animation: slide-in 0.3s var(--ease);
+}
+
+.running::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(52, 211, 153, 0.05), transparent);
+  animation: shimmer 3.2s linear infinite;
+}
+
+.running__pulse {
+  position: relative;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: var(--green);
+  border-radius: 50%;
+}
+
+.running__pulse::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  border-radius: 50%;
+  animation: pulse 1.8s ease-out infinite;
+}
+
+.running__info {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.running__info strong {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.running__info span {
+  overflow: hidden;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.running__time {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--green);
+  font-variant-numeric: tabular-nums;
+}
+
+.running__actions {
+  display: flex;
+  gap: 7px;
+}

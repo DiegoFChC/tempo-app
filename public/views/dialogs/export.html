@@ -1,0 +1,38 @@
+  <dialog id="exportDialog" class="dialog dialog--sm">
+    <header class="dialog__head">
+      <div>
+        <h2>Exportar datos</h2>
+        <p>Descarga una copia de tu registro en el formato que prefieras.</p>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+
+    <div class="dialog__body">
+      <div class="period" id="exportPeriod"></div>
+      <div class="export-options">
+        <button type="button" class="export-option" data-export="json">
+          <span class="export-option__icon" aria-hidden="true">{ }</span>
+          <span class="export-option__body">
+            <strong>JSON</strong>
+            <span>Para importar después. Incluye tus etiquetas.</span>
+          </span>
+        </button>
+        <button type="button" class="export-option" data-export="csv">
+          <span class="export-option__icon" aria-hidden="true">CSV</span>
+          <span class="export-option__body">
+            <strong>CSV (Excel)</strong>
+            <span>Tabla compatible con Excel y Hojas de cálculo.</span>
+          </span>
+        </button>
+        <button type="button" class="export-option" data-export="xlsx">
+          <span class="export-option__icon" aria-hidden="true">XLS</span>
+          <span class="export-option__body">
+            <strong>Excel (.xlsx)</strong>
+            <span>Libro de Excel con tus entradas.</span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </dialog>

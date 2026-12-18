@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Tempo — base: reset, tokens y tipografía
+   Tempo — base: reset y tipografía (las variables están en variables.css)
    ========================================================================== */
 
 *,
@@ -8,49 +8,6 @@
   box-sizing: border-box;
 }
 
-:root {
-  color-scheme: dark;
-
-  /* Superficies */
-  --bg: #0a0b0f;
-  --bg-soft: #0d0f15;
-  --surface: #12151d;
-  --surface-2: #171b25;
-  --surface-3: #1d2230;
-  --border: #232936;
-  --border-strong: #303747;
-
-  /* Texto */
-  --text: #eef1f7;
-  --text-soft: #a6afc0;
-  --text-muted: #6e7789;
-
-  /* Acento */
-  --accent: #8b7cf6;
-  --accent-strong: #a78bfa;
-  --accent-soft: rgba(139, 124, 246, 0.14);
-  --accent-line: rgba(139, 124, 246, 0.32);
-  --green: #34d399;
-  --green-soft: rgba(52, 211, 153, 0.12);
-  --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.1);
-
-  /* Formas */
-  --r-sm: 9px;
-  --r-md: 13px;
-  --r-lg: 18px;
-  --r-full: 999px;
-
-  /* Sombras */
-  --shadow-card: 0 24px 60px -36px rgba(0, 0, 0, 0.9);
-  --shadow-pop: 0 30px 80px -24px rgba(0, 0, 0, 0.85);
-
-  /* Tipografía */
-  --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
-}
 
 html {
   -webkit-text-size-adjust: 100%;

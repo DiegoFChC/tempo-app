@@ -154,10 +154,18 @@ tempo-app/
 ├── server.js                  # servidor HTTP + API /api/db
 ├── package.json
 ├── data/                      # JSON local cuando corres sin Docker (no se sube)
-├── test/                      # pruebas de la lógica (npm test)
+├── test/                      # pruebas de la lógica y del armado de la página (npm test)
 └── public/
-    ├── index.html
+    ├── index.html             # esqueleto: dice dónde va cada parte
+    ├── views/                 # partes de la página (el servidor las junta)
+    │   ├── styles.html        # lista de hojas de estilo, en orden
+    │   ├── scripts.html       # lista de scripts, en orden
+    │   ├── sidebar.html, topbar.html, timer.html, composer.html, filters.html, log.html
+    │   └── dialogs/           # edit, paste, library, export, import, merge, recurring, theme, confirm
     ├── css/
+    │   ├── base/              # variables (colores, espacios) y reset
+    │   ├── layout/            # app, sidebar, main y responsive del layout
+    │   └── components/        # un archivo por componente
     └── js/
         ├── core/              # lógica pura, sin pantalla ni datos guardados
         │   ├── utils.js       # fechas, duraciones, comparar y limpiar nombres
@@ -178,17 +186,26 @@ tempo-app/
         │   ├── render.js      # resumen, filtros, temas y registro por día
         │   ├── form.js        # campos compartidos por registrar y editar
         │   ├── composer.js    # formulario principal y cronómetro
-        │   ├── edit.js        # editar y eliminar
-        │   ├── paste-dialog.js
-        │   ├── recurring-dialog.js
-        │   ├── library-dialog.js
-        │   ├── data-dialogs.js  # exportar, importar y borrar
         │   ├── tags.js        # selector de etiquetas
-        │   └── timer.js       # cronómetro en vivo
+        │   ├── timer.js       # cronómetro en vivo
+        │   └── dialogs/
+        │       ├── edit.js        # editar y eliminar
+        │       ├── paste.js       # pegar registros
+        │       ├── recurring.js   # tareas repetidas
+        │       ├── library.js     # biblioteca de temas y etiquetas
+        │       └── data.js        # exportar, importar y borrar
         └── app.js             # arranque: conecta los módulos
 ```
 
 Los módulos de `data/` (salvo `state.js`) reciben la base y no guardan: `state.js` aplica sus cambios y guarda. Así la lógica se prueba sin navegador.
+
+### Cómo se arma la página
+
+`index.html` es solo el esqueleto. Donde va cada parte tiene una línea como `<!-- include views/composer.html -->`, y al pedir la página el servidor (`renderHTML` en `server.js`) la reemplaza por ese archivo. El navegador recibe una sola página completa, igual que antes. Por eso la app se abre siempre a través del servidor, no abriendo el archivo directo.
+
+Para agregar un diálogo: crea `views/dialogs/nombre.html`, agrega su línea `include` en `index.html` y, si necesita estilos o código, su archivo en `css/components/` y `js/ui/dialogs/`, sumándolo a `views/styles.html` o `views/scripts.html`.
+
+En `css/`, el orden de `views/styles.html` importa: si dos reglas chocan, gana la que se carga después. Los ajustes para pantallas chicas de los componentes siguen juntos en `components/responsive.css`, en el mismo lugar del orden que antes: moverlos a cada componente cambiaría qué regla gana.
 
 ## Pruebas
 

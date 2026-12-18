@@ -15,7 +15,7 @@ for (const file of [
   require(`../public/js/${file}.js`);
 }
 
-const { Schedule: C, State: S, Storage, Paste, Utils: U, Library: L } = window.Tempo;
+const { Schedule: C, State: S, Storage, Paste, Utils: U, Library: L } = globalThis.Tempo;
 const DAY = "2026-12-14";
 const work = (patch) => ({
   date: DAY, start: "08:00", end: "17:00", flexible: true, lunch: "auto",
@@ -312,7 +312,7 @@ test("renombrar una etiqueta llega a todo y no deja duplicados", () => {
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { Importer: Imp, Registry } = window.Tempo;
+const { Importer: Imp, Registry } = globalThis.Tempo;
 const view = (db) => ({
   entries: db.entries.map((e) => [e.id, e.date, e.start, e.durationSec, e.generalTheme, e.specificTheme, e.description, e.tags.join("|"), e.blockId || ""]).sort(),
   blocks: db.blocks.map((b) => [b.id, b.date, b.start, b.end, b.lunch, b.generalTheme, b.tags.join("|")]).sort(),
