@@ -10,7 +10,7 @@ Requiere Docker con Compose:
 docker compose up -d --build
 ```
 
-`--build` hace falta la primera vez y cada vez que cambia el código.
+`--build` hace falta solo la primera vez. El contenedor lee el código de esta carpeta: los cambios en `public/` se ven al recargar la página, y si cambia `server.js` el servidor se reinicia solo (lo hace `watch.js`, que revisa el archivo cada segundo; también funciona al cambiar de rama con git).
 
 Luego abre <http://localhost:43871>.
 
