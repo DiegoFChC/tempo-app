@@ -159,7 +159,7 @@ tempo-app/
     ├── index.html             # esqueleto: dice dónde va cada parte
     ├── views/                 # partes de la página (el servidor las junta)
     │   ├── styles.html        # lista de hojas de estilo, en orden
-    │   ├── scripts.html       # lista de scripts, en orden
+    │   ├── scripts.html       # carga js/app.js (módulo)
     │   ├── sidebar.html, topbar.html, timer.html, composer.html, filters.html, log.html
     │   └── dialogs/           # edit, paste, library, export, import, merge, recurring, theme, confirm
     ├── css/
@@ -199,11 +199,17 @@ tempo-app/
 
 Los módulos de `data/` (salvo `state.js`) reciben la base y no guardan: `state.js` aplica sus cambios y guarda. Así la lógica se prueba sin navegador.
 
+### Módulos de JavaScript
+
+Cada archivo de `js/` es un módulo: arriba dice qué usa (`import { Storage } from "./storage.js";`) y exporta lo suyo (`export const Library = { … }`). La página carga solo `js/app.js` y el navegador trae el resto siguiendo los `import`, en el orden correcto. No hay variables globales.
+
+Las pruebas importan los módulos directo (`test/schedule.test.mjs`). `public/js/package.json` le dice a Node que esos archivos son módulos.
+
 ### Cómo se arma la página
 
 `index.html` es solo el esqueleto. Donde va cada parte tiene una línea como `<!-- include views/composer.html -->`, y al pedir la página el servidor (`renderHTML` en `server.js`) la reemplaza por ese archivo. El navegador recibe una sola página completa, igual que antes. Por eso la app se abre siempre a través del servidor, no abriendo el archivo directo.
 
-Para agregar un diálogo: crea `views/dialogs/nombre.html`, agrega su línea `include` en `index.html` y, si necesita estilos o código, su archivo en `css/components/` y `js/ui/dialogs/`, sumándolo a `views/styles.html` o `views/scripts.html`.
+Para agregar un diálogo: crea `views/dialogs/nombre.html`, agrega su línea `include` en `index.html` y, si necesita estilos o código, su archivo en `css/components/` (sumándolo a `views/styles.html`) y en `js/ui/dialogs/` (importándolo desde quien lo use).
 
 Cada archivo de `css/` tiene todo lo de su parte, incluidos al final sus ajustes para pantallas chicas (`/* Pantallas chicas */`). El orden de `views/styles.html` importa: si dos reglas chocan, gana la que se carga después.
 

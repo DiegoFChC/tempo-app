@@ -21,7 +21,7 @@ test("arma la página con todas sus partes", async () => {
 
   // Cada hoja de estilo y script que pide la página existe.
   const files = [...html.matchAll(/(?:src|href)="((?:js|css)\/[^?"]+)/g)].map((m) => m[1]);
-  assert.ok(files.length > 30);
+  assert.ok(files.includes("js/app.js"));
   for (const file of files) assert.ok(fs.existsSync(path.join(PUBLIC, file)), `no existe ${file}`);
 
   // Ningún id repetido entre partes.
@@ -38,4 +38,22 @@ test("avisa si falta una parte", async () => {
   } finally {
     fs.rmSync(dir, { recursive: true });
   }
+});
+
+test("cada import apunta a un archivo que existe y todos se usan", () => {
+  const root = path.join(PUBLIC, "js");
+  const all = fs.readdirSync(root, { recursive: true }).filter((f) => f.endsWith(".js")).map((f) => path.join(root, f));
+  const reached = new Set();
+  const visit = (file) => {
+    if (reached.has(file)) return;
+    reached.add(file);
+    const code = fs.readFileSync(file, "utf8");
+    for (const [, spec] of code.matchAll(/^import .* from "([^"]+)";$/gm)) {
+      const target = path.resolve(path.dirname(file), spec);
+      assert.ok(fs.existsSync(target), `${path.relative(root, file)} importa ${spec}, que no existe`);
+      visit(target);
+    }
+  };
+  visit(path.join(root, "app.js"));
+  assert.deepEqual(all.filter((f) => !reached.has(f)).map((f) => path.relative(root, f)), []);
 });

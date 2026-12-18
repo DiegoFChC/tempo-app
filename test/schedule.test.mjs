@@ -1,21 +1,23 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
+import { Schedule as C } from "../public/js/core/schedule.js";
+import { Paste } from "../public/js/core/paste.js";
+import { Utils as U } from "../public/js/core/utils.js";
+import { Storage } from "../public/js/data/storage.js";
+import { Library as L } from "../public/js/data/library.js";
+import { Registry } from "../public/js/data/registry.js";
+import { Importer as Imp } from "../public/js/data/importer.js";
+import { State as S } from "../public/js/data/state.js";
 
-global.window = globalThis;
-global.fetch = async (url, options) =>
+// Sin servidor: guardar responde bien y leer devuelve una base vacía.
+globalThis.fetch = async (url, options) =>
   options && options.method === "PUT"
     ? { ok: true, json: async () => ({ ok: true }) }
     : { ok: true, json: async () => ({}) };
-for (const file of [
-  "core/utils", "core/schedule", "core/paste", "data/registry", "data/storage", "data/queries",
-  "data/library", "data/records", "data/recurring", "data/importer", "data/state",
-]) {
-  require(`../public/js/${file}.js`);
-}
-
-const { Schedule: C, State: S, Storage, Paste, Utils: U, Library: L } = globalThis.Tempo;
+const __dirname = import.meta.dirname;
 const DAY = "2026-12-14";
 const work = (patch) => ({
   date: DAY, start: "08:00", end: "17:00", flexible: true, lunch: "auto",
@@ -310,9 +312,6 @@ test("renombrar una etiqueta llega a todo y no deja duplicados", () => {
 
 /* ---------- Formato 3: temas y etiquetas por id ---------- */
 
-const fs = require("node:fs");
-const path = require("node:path");
-const { Importer: Imp, Registry } = globalThis.Tempo;
 const view = (db) => ({
   entries: db.entries.map((e) => [e.id, e.date, e.start, e.durationSec, e.generalTheme, e.specificTheme, e.description, e.tags.join("|"), e.blockId || ""]).sort(),
   blocks: db.blocks.map((b) => [b.id, b.date, b.start, b.end, b.lunch, b.generalTheme, b.tags.join("|")]).sort(),

@@ -2,139 +2,135 @@
    Tempo — pantalla principal: resumen, filtros, temas y registro por día
    ========================================================================== */
 
-(function (global) {
-  "use strict";
+import { Schedule as C } from "../core/schedule.js";
+import { Utils as U } from "../core/utils.js";
+import { State as S } from "../data/state.js";
 
-  const App = global.Tempo;
-  const U = App.Utils;
-  const S = App.State;
-  const C = App.Schedule;
+const $ = (id) => document.getElementById(id);
 
-  const $ = (id) => document.getElementById(id);
+const ICONS = {
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>',
+  chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+};
 
-  const ICONS = {
-    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
-    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
-    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg>',
-    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>',
-    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>',
-    chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
-  };
+function all() {
+  S.ensureFiltersValid();
 
-  function all() {
-    S.ensureFiltersValid();
+  renderHeader();
+  renderStats();
+  renderFilterState();
+  renderThemeFilter();
+  renderDataLists();
+  renderThemes();
+  renderLog();
+  renderTimerState();
+  renderSaveNote();
+}
 
-    renderHeader();
-    renderStats();
-    renderFilterState();
-    renderThemeFilter();
-    renderDataLists();
-    renderThemes();
-    renderLog();
-    renderTimerState();
-    renderSaveNote();
-  }
+function renderHeader() {
+  const today = U.todayISO();
+  $("headerDate").textContent = U.formatLongDate(today);
+  $("sideDate").textContent = U.formatShortDate(today);
+}
 
-  function renderHeader() {
-    const today = U.todayISO();
-    $("headerDate").textContent = U.formatLongDate(today);
-    $("sideDate").textContent = U.formatShortDate(today);
-  }
+function renderStats() {
+  const today = S.todayEntries();
+  const todayTotal = U.sumDurations(today);
+  const week = S.weekTotal();
+  const average = S.averagePerDay();
 
-  function renderStats() {
-    const today = S.todayEntries();
-    const todayTotal = U.sumDurations(today);
-    const week = S.weekTotal();
-    const average = S.averagePerDay();
+  $("statToday").textContent = U.formatDuration(todayTotal);
+  $("statTodayMeta").textContent = today.length
+    ? `${U.pluralize(today.length, "entrada", "entradas")} · ${goalNote(todayTotal)}`
+    : "Sin registros todavía";
 
-    $("statToday").textContent = U.formatDuration(todayTotal);
-    $("statTodayMeta").textContent = today.length
-      ? `${U.pluralize(today.length, "entrada", "entradas")} · ${goalNote(todayTotal)}`
-      : "Sin registros todavía";
+  const goal = $("goalInput");
+  if (document.activeElement !== goal) goal.value = S.getState().goalHours;
+  $("statWeek").textContent = U.formatDuration(week);
+  $("statAvg").textContent = average ? U.formatDuration(average) : "—";
+}
 
-    const goal = $("goalInput");
-    if (document.activeElement !== goal) goal.value = S.getState().goalHours;
-    $("statWeek").textContent = U.formatDuration(week);
-    $("statAvg").textContent = average ? U.formatDuration(average) : "—";
-  }
+function goalNote(total) {
+  const { goalHours } = S.getState();
+  const diff = Math.round(goalHours * 60 - total / 60);
+  if (!diff) return `meta de ${U.formatDuration(goalHours * 3600)} completa`;
+  return diff > 0
+    ? `faltan ${U.formatDuration(diff * 60)}`
+    : `${U.formatDuration(-diff * 60)} sobre la meta`;
+}
 
-  function goalNote(total) {
-    const { goalHours } = S.getState();
-    const diff = Math.round(goalHours * 60 - total / 60);
-    if (!diff) return `meta de ${U.formatDuration(goalHours * 3600)} completa`;
-    return diff > 0
-      ? `faltan ${U.formatDuration(diff * 60)}`
-      : `${U.formatDuration(-diff * 60)} sobre la meta`;
-  }
+function entryLabel(entry) {
+  const name = entry.description || entry.specificTheme || entry.generalTheme || "Sin tema";
+  return name.length > 48 ? `${name.slice(0, 47)}…` : name;
+}
 
-  function entryLabel(entry) {
-    const name = entry.description || entry.specificTheme || entry.generalTheme || "Sin tema";
-    return name.length > 48 ? `${name.slice(0, 47)}…` : name;
-  }
+function entryRange(entry) {
+  return C.formatRange(entry.start, U.endTime(entry.start, entry.durationSec));
+}
 
-  function entryRange(entry) {
-    return C.formatRange(entry.start, U.endTime(entry.start, entry.durationSec));
-  }
+function conflictText([a, b]) {
+  return `${entryRange(a)} (${entryLabel(a)}) se cruza con ${entryRange(b)} (${entryLabel(b)})`;
+}
 
-  function conflictText([a, b]) {
-    return `${entryRange(a)} (${entryLabel(a)}) se cruza con ${entryRange(b)} (${entryLabel(b)})`;
-  }
+function renderFilterState() {
+  const { filters } = S.getState();
+  const search = $("searchInput");
 
-  function renderFilterState() {
-    const { filters } = S.getState();
-    const search = $("searchInput");
+  if (search.value !== filters.query) search.value = filters.query;
 
-    if (search.value !== filters.query) search.value = filters.query;
+  document.querySelectorAll("#rangeChips .chip").forEach((button) => {
+    const active = button.dataset.range === filters.range;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+}
 
-    document.querySelectorAll("#rangeChips .chip").forEach((button) => {
-      const active = button.dataset.range === filters.range;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-pressed", active ? "true" : "false");
-    });
-  }
+function renderThemeFilter() {
+  const select = $("themeFilter");
+  const { filters } = S.getState();
+  const themes = S.getThemeNames().general;
 
-  function renderThemeFilter() {
-    const select = $("themeFilter");
-    const { filters } = S.getState();
-    const themes = S.getThemeNames().general;
-
-    select.innerHTML =
-      '<option value="all">Todos los temas</option>' +
-      themes
-        .map((theme) => `<option value="${U.escapeHTML(theme)}">${U.escapeHTML(theme)}</option>`)
-        .join("");
-
-    select.value = filters.general;
-  }
-
-  function renderDataLists() {
-    const themes = S.getThemeNames();
-
-    $("generalThemes").innerHTML = themes.general
-      .map((theme) => `<option value="${U.escapeHTML(theme)}"></option>`)
+  select.innerHTML =
+    '<option value="all">Todos los temas</option>' +
+    themes
+      .map((theme) => `<option value="${U.escapeHTML(theme)}">${U.escapeHTML(theme)}</option>`)
       .join("");
 
-    $("specificThemes").innerHTML = themes.specific
-      .map((theme) => `<option value="${U.escapeHTML(theme)}"></option>`)
-      .join("");
+  select.value = filters.general;
+}
+
+function renderDataLists() {
+  const themes = S.getThemeNames();
+
+  $("generalThemes").innerHTML = themes.general
+    .map((theme) => `<option value="${U.escapeHTML(theme)}"></option>`)
+    .join("");
+
+  $("specificThemes").innerHTML = themes.specific
+    .map((theme) => `<option value="${U.escapeHTML(theme)}"></option>`)
+    .join("");
+}
+
+function renderThemes() {
+  const { filters } = S.getState();
+  const items = S.themeBreakdown(S.filteredEntries());
+
+  $("themeRange").textContent = S.rangeLabel(filters.range);
+
+  if (!items.length) {
+    $("themeBreakdown").innerHTML =
+      '<p class="theme-empty">Registra tiempo para ver cómo se reparte entre tus temas.</p>';
+    return;
   }
 
-  function renderThemes() {
-    const { filters } = S.getState();
-    const items = S.themeBreakdown(S.filteredEntries());
-
-    $("themeRange").textContent = S.rangeLabel(filters.range);
-
-    if (!items.length) {
-      $("themeBreakdown").innerHTML =
-        '<p class="theme-empty">Registra tiempo para ver cómo se reparte entre tus temas.</p>';
-      return;
-    }
-
-    $("themeBreakdown").innerHTML = items
-      .slice(0, 7)
-      .map(
-        (item) => `
+  $("themeBreakdown").innerHTML = items
+    .slice(0, 7)
+    .map(
+      (item) => `
           <div class="theme-row">
             <div class="theme-row__top">
               <span class="theme-row__name">
@@ -146,118 +142,118 @@
               <span style="width:${Math.max(3, item.pct).toFixed(1)}%;--hue:${item.hue}"></span>
             </div>
           </div>`
-      )
-      .join("");
+    )
+    .join("");
+}
+
+function renderLog() {
+  const { groupSameDay } = S.getState();
+  const entries = S.filteredEntries();
+  const total = U.sumDurations(entries);
+  const groups = S.groupEntries(entries, { groupSameDay });
+  addCoveredBlocks(groups);
+  const visibleCount = groups.reduce((sum, group) => sum + group.entries.length, 0);
+
+  const toggle = $("groupSameToggle");
+  if (toggle) toggle.checked = groupSameDay;
+
+  $("logMeta").textContent = groupSameDay && visibleCount !== entries.length
+    ? `${U.pluralize(entries.length, "entrada", "entradas")} · ${U.formatDuration(total)} · ${visibleCount} visibles`
+    : `${U.pluralize(entries.length, "entrada", "entradas")} · ${U.formatDuration(total)}`;
+
+  if (!groups.length) {
+    $("dayList").innerHTML = emptyState();
+    return;
   }
 
-  function renderLog() {
-    const { groupSameDay } = S.getState();
-    const entries = S.filteredEntries();
-    const total = U.sumDurations(entries);
-    const groups = S.groupEntries(entries, { groupSameDay });
-    addCoveredBlocks(groups);
-    const visibleCount = groups.reduce((sum, group) => sum + group.entries.length, 0);
+  $("dayList").innerHTML = groups.map((group) => daySection(group, groupSameDay)).join("");
+}
 
-    const toggle = $("groupSameToggle");
-    if (toggle) toggle.checked = groupSameDay;
+// Un bloque sin ningún hueco no tiene entradas: hay que mostrarlo para poder editarlo.
+function addCoveredBlocks(groups) {
+  const { db, filters } = S.getState();
+  if (filters.query.trim() || filters.general !== "all") return;
 
-    $("logMeta").textContent = groupSameDay && visibleCount !== entries.length
-      ? `${U.pluralize(entries.length, "entrada", "entradas")} · ${U.formatDuration(total)} · ${visibleCount} visibles`
-      : `${U.pluralize(entries.length, "entrada", "entradas")} · ${U.formatDuration(total)}`;
+  const from = S.rangeStart(filters.range);
+  const used = new Set(db.entries.map((entry) => entry.blockId));
 
-    if (!groups.length) {
-      $("dayList").innerHTML = emptyState();
-      return;
-    }
-
-    $("dayList").innerHTML = groups.map((group) => daySection(group, groupSameDay)).join("");
+  for (const block of db.blocks) {
+    if (used.has(block.id) || (from && block.date < from)) continue;
+    const group = groups.find((item) => item.date === block.date);
+    if (group) (group.covered = group.covered || []).push(block);
   }
+}
 
-  // Un bloque sin ningún hueco no tiene entradas: hay que mostrarlo para poder editarlo.
-  function addCoveredBlocks(groups) {
-    const { db, filters } = S.getState();
-    if (filters.query.trim() || filters.general !== "all") return;
-
-    const from = S.rangeStart(filters.range);
-    const used = new Set(db.entries.map((entry) => entry.blockId));
-
-    for (const block of db.blocks) {
-      if (used.has(block.id) || (from && block.date < from)) continue;
-      const group = groups.find((item) => item.date === block.date);
-      if (group) (group.covered = group.covered || []).push(block);
-    }
-  }
-
-  function dayNotices(group) {
-    const covered = (group.covered || []).map(
-      (block) => `
+function dayNotices(group) {
+  const covered = (group.covered || []).map(
+    (block) => `
         <div class="day-notice">
           <span>El bloque de ${C.formatRange(block.start, block.end)} (${U.escapeHTML(entryLabel(block))}) no tiene huecos libres.</span>
           <button type="button" class="link" data-action="edit" data-id="${U.escapeHTML(block.id)}">Editar</button>
           <button type="button" class="link" data-action="delete" data-id="${U.escapeHTML(block.id)}">Eliminar</button>
         </div>`
-    );
+  );
 
-    const pairs = C.conflicts(S.getState().db.entries.filter((entry) => entry.date === group.date));
-    if (!pairs.length) return covered.join("");
+  const pairs = C.conflicts(S.getState().db.entries.filter((entry) => entry.date === group.date));
+  if (!pairs.length) return covered.join("");
 
-    // Lo normal es que el bloque largo sea el que debe ceder.
-    const longest = pairs.flat().reduce((a, b) => (b.durationSec > a.durationSec ? b : a));
-    const action = longest.blockId
-      ? `<button type="button" class="link" data-action="edit" data-id="${U.escapeHTML(longest.id)}">Editar el bloque</button>`
-      : `<button type="button" class="link" data-action="make-flex" data-id="${U.escapeHTML(longest.id)}">Ajustar ${entryRange(longest)} a los huecos</button>`;
+  // Lo normal es que el bloque largo sea el que debe ceder.
+  const longest = pairs.flat().reduce((a, b) => (b.durationSec > a.durationSec ? b : a));
+  const action = longest.blockId
+    ? `<button type="button" class="link" data-action="edit" data-id="${U.escapeHTML(longest.id)}">Editar el bloque</button>`
+    : `<button type="button" class="link" data-action="make-flex" data-id="${U.escapeHTML(longest.id)}">Ajustar ${entryRange(longest)} a los huecos</button>`;
 
-    return (
-      covered.join("") +
-      `<div class="day-notice day-notice--warn" title="${U.escapeHTML(pairs.map(conflictText).join("\n"))}">
+  return (
+    covered.join("") +
+    `<div class="day-notice day-notice--warn" title="${U.escapeHTML(pairs.map(conflictText).join("\n"))}">
         <span>${U.pluralize(pairs.length, "cruce", "cruces")} de horario: ese tiempo se está contando doble.</span>
         ${action}
       </div>`
-    );
-  }
+  );
+}
 
-  function flexPill(entry) {
-    const block = entry.blockId ? S.getItem(entry.blockId) : null;
-    return block
-      ? `<span class="entry-group-pill" title="Parte del bloque de ${C.formatRange(block.start, block.end)}. Se acomoda sola.">Ajustable</span>`
-      : "";
-  }
+function flexPill(entry) {
+  const block = entry.blockId ? S.getItem(entry.blockId) : null;
+  return block
+    ? `<span class="entry-group-pill" title="Parte del bloque de ${C.formatRange(block.start, block.end)}. Se acomoda sola.">Ajustable</span>`
+    : "";
+}
 
-  function emptyState() {
-    const hasData = S.getState().db.entries.length > 0;
+function emptyState() {
+  const hasData = S.getState().db.entries.length > 0;
 
-    if (!hasData) {
-      return `
+  if (!hasData) {
+    return `
         <div class="empty">
           <span class="empty__icon">${ICONS.clock}</span>
           <h3>Aún no hay registros</h3>
           <p>Añade tu primera entrada con el formulario de arriba. Cada día suma su propio total automáticamente.</p>
         </div>`;
-    }
+  }
 
-    return `
+  return `
       <div class="empty">
         <span class="empty__icon">${ICONS.clock}</span>
         <h3>Nada por aquí</h3>
         <p>No hay entradas que coincidan con los filtros actuales.</p>
         <button type="button" class="btn btn--ghost btn--sm" data-action="reset-filters">Ver todo el registro</button>
       </div>`;
-  }
+}
 
-  // Con filtros activos el total del día es parcial y no se compara con la meta.
-  function isWholeDay() {
-    const { filters } = S.getState();
-    return !filters.query.trim() && filters.general === "all";
-  }
+// Con filtros activos el total del día es parcial y no se compara con la meta.
+function isWholeDay() {
+  const { filters } = S.getState();
+  return !filters.query.trim() && filters.general === "all";
+}
 
-  function daySection(group, grouped) {
-    const info = U.dayInfo(group.date);
-    const count = group.rawCount;
-    const groupedNote = grouped && group.groupedCount
-      ? ` · ${U.pluralize(group.entries.length, "línea visible", "líneas visibles")}`
-      : "";
+function daySection(group, grouped) {
+  const info = U.dayInfo(group.date);
+  const count = group.rawCount;
+  const groupedNote = grouped && group.groupedCount
+    ? ` · ${U.pluralize(group.entries.length, "línea visible", "líneas visibles")}`
+    : "";
 
-    return `
+  return `
       <section class="day">
         <header class="day__head">
           <div class="day__title">
@@ -274,48 +270,48 @@
           ${group.entries.map((entry) => entryRow(entry, grouped)).join("")}
         </div>
       </section>`;
+}
+
+function entryRow(entry, grouped) {
+  const hasGeneral = Boolean(entry.generalTheme);
+  const hue = hasGeneral ? U.hueFromString(entry.generalTheme) : 225;
+  const end = U.endTime(entry.start, entry.durationSec);
+  const isGroup = grouped && entry._grouped && entry._count > 1;
+
+  const tags = [];
+  if (hasGeneral) {
+    tags.push(
+      `<span class="tag" style="--hue:${hue}"><i class="tag__dot"></i>${U.escapeHTML(entry.generalTheme)}</span>`
+    );
+  }
+  if (entry.specificTheme) {
+    tags.push(`<span class="tag tag--muted">${U.escapeHTML(entry.specificTheme)}</span>`);
+  }
+  if (!tags.length) {
+    tags.push('<span class="tag tag--muted">Sin tema</span>');
   }
 
-  function entryRow(entry, grouped) {
-    const hasGeneral = Boolean(entry.generalTheme);
-    const hue = hasGeneral ? U.hueFromString(entry.generalTheme) : 225;
-    const end = U.endTime(entry.start, entry.durationSec);
-    const isGroup = grouped && entry._grouped && entry._count > 1;
+  const description = entry.description
+    ? `<p class="entry__desc">${U.escapeHTML(entry.description)}</p>`
+    : "";
 
-    const tags = [];
-    if (hasGeneral) {
-      tags.push(
-        `<span class="tag" style="--hue:${hue}"><i class="tag__dot"></i>${U.escapeHTML(entry.generalTheme)}</span>`
-      );
-    }
-    if (entry.specificTheme) {
-      tags.push(`<span class="tag tag--muted">${U.escapeHTML(entry.specificTheme)}</span>`);
-    }
-    if (!tags.length) {
-      tags.push('<span class="tag tag--muted">Sin tema</span>');
-    }
-
-    const description = entry.description
-      ? `<p class="entry__desc">${U.escapeHTML(entry.description)}</p>`
-      : "";
-
-    const keywords = Array.isArray(entry.tags) && entry.tags.length
-      ? `<div class="entry__keywords" aria-label="Etiquetas opcionales">${entry.tags
+  const keywords = Array.isArray(entry.tags) && entry.tags.length
+    ? `<div class="entry__keywords" aria-label="Etiquetas opcionales">${entry.tags
           .map((tag) => `<span class="entry-keyword">${U.escapeHTML(tag)}</span>`)
           .join("")}</div>`
-      : "";
+    : "";
 
-    if (isGroup) {
-      const expanded = S.isGroupExpanded(entry._groupKey);
-      const children = expanded
-        ? `<div class="entry-group__children" id="group-${U.escapeHTML(entry._groupKey)}">
+  if (isGroup) {
+    const expanded = S.isGroupExpanded(entry._groupKey);
+    const children = expanded
+      ? `<div class="entry-group__children" id="group-${U.escapeHTML(entry._groupKey)}">
             ${entry._items
               .map((child) => childEntryRow(child, hue))
               .join("")}
           </div>`
-        : "";
+      : "";
 
-      return `
+    return `
         <div class="entry-group${expanded ? " is-expanded" : ""}">
           <article class="entry is-grouped" style="--hue:${hue}">
             <div class="entry__time entry__time--grouped">
@@ -339,9 +335,9 @@
           </article>
           ${children}
         </div>`;
-    }
+  }
 
-    return `
+  return `
       <article class="entry" style="--hue:${hue}">
         <div class="entry__time">
           <span class="entry__start">${C.formatTime(entry.start)}</span>
@@ -361,20 +357,20 @@
           </div>
         </div>
       </article>`;
-  }
+}
 
-  function childEntryRow(entry, hue) {
-    const end = U.endTime(entry.start, entry.durationSec);
-    const tags = Array.isArray(entry.tags) && entry.tags.length
-      ? `<div class="entry__keywords" aria-label="Etiquetas opcionales">${entry.tags
+function childEntryRow(entry, hue) {
+  const end = U.endTime(entry.start, entry.durationSec);
+  const tags = Array.isArray(entry.tags) && entry.tags.length
+    ? `<div class="entry__keywords" aria-label="Etiquetas opcionales">${entry.tags
           .map((tag) => `<span class="entry-keyword">${U.escapeHTML(tag)}</span>`)
           .join("")}</div>`
-      : "";
-    const description = entry.description
-      ? `<p class="entry__desc">${U.escapeHTML(entry.description)}</p>`
-      : "";
+    : "";
+  const description = entry.description
+    ? `<p class="entry__desc">${U.escapeHTML(entry.description)}</p>`
+    : "";
 
-    return `
+  return `
       <article class="entry entry--child" style="--hue:${hue}">
         <div class="entry__time">
           <span class="entry__start">${C.formatTime(entry.start)}</span>
@@ -394,40 +390,39 @@
           </div>
         </div>
       </article>`;
+}
+
+function renderTimerState() {
+  const timer = S.getActiveTimer();
+  const bar = $("runningBar");
+  const startButton = $("startTimerBtn");
+
+  startButton.disabled = Boolean(timer);
+  startButton.title = timer ? "Detén el temporizador actual para iniciar otro" : "";
+
+  if (!timer) {
+    bar.hidden = true;
+    return;
   }
 
-  function renderTimerState() {
-    const timer = S.getActiveTimer();
-    const bar = $("runningBar");
-    const startButton = $("startTimerBtn");
+  const started = new Date(timer.startedAt);
+  const theme = [timer.generalTheme, timer.specificTheme].filter(Boolean).join(" · ");
 
-    startButton.disabled = Boolean(timer);
-    startButton.title = timer ? "Detén el temporizador actual para iniciar otro" : "";
+  bar.hidden = false;
+  $("runningTitle").textContent = theme || "Sin tema";
+  $("runningSince").textContent = `En curso desde las ${C.formatTime(`${started.getHours()}:${U.pad2(started.getMinutes())}`)}`;
+  $("runningElapsed").textContent = U.formatTimer(S.elapsedSeconds(timer));
+}
 
-    if (!timer) {
-      bar.hidden = true;
-      return;
-    }
+function renderSaveNote() {
+  const note = $("saveNote");
+  const wrapper = note.parentElement;
+  const { storageAvailable } = S.getState();
 
-    const started = new Date(timer.startedAt);
-    const theme = [timer.generalTheme, timer.specificTheme].filter(Boolean).join(" · ");
+  wrapper.classList.toggle("is-error", !storageAvailable);
+  note.textContent = storageAvailable
+    ? "Guardado automático en servidor"
+    : "Sin conexión con el servidor · revisa el contenedor";
+}
 
-    bar.hidden = false;
-    $("runningTitle").textContent = theme || "Sin tema";
-    $("runningSince").textContent = `En curso desde las ${C.formatTime(`${started.getHours()}:${U.pad2(started.getMinutes())}`)}`;
-    $("runningElapsed").textContent = U.formatTimer(S.elapsedSeconds(timer));
-  }
-
-  function renderSaveNote() {
-    const note = $("saveNote");
-    const wrapper = note.parentElement;
-    const { storageAvailable } = S.getState();
-
-    wrapper.classList.toggle("is-error", !storageAvailable);
-    note.textContent = storageAvailable
-      ? "Guardado automático en servidor"
-      : "Sin conexión con el servidor · revisa el contenedor";
-  }
-
-  App.Render = { all, ICONS, goalNote, entryLabel, entryRange, conflictText };
-})(window);
+export const Render = { all, ICONS, goalNote, entryLabel, entryRange, conflictText };

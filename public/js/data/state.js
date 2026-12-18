@@ -5,449 +5,444 @@
    repetidas, importación, consultas). Aquí se aplican al estado y se guarda.
    ========================================================================== */
 
-(function (global) {
-  "use strict";
+import { Schedule as C } from "../core/schedule.js";
+import { Utils as U } from "../core/utils.js";
+import { Importer as Imp } from "./importer.js";
+import { Library as L } from "./library.js";
+import { Queries as Q } from "./queries.js";
+import { Records as Rec } from "./records.js";
+import { Recurring as Rep } from "./recurring.js";
+import { Registry } from "./registry.js";
+import { Storage as Store } from "./storage.js";
 
-  const App = global.Tempo;
-  const U = App.Utils;
-  const Store = App.Storage;
-  const C = App.Schedule;
-  const Q = App.Queries;
-  const L = App.Library;
-  const Rec = App.Records;
-  const Rep = App.Recurring;
-  const Imp = App.Importer;
-  const Registry = App.Registry;
+const GROUP_PREF_KEY = "tempo.groupSameDay";
+// Antes la meta vivía en el navegador; ahora va en la base y se toma de
+// ahí. Si la base no la tiene, se usa la del navegador (o 8).
+const GOAL_PREF_KEY = "tempo.goalHours";
 
-  const GROUP_PREF_KEY = "tempo.groupSameDay";
-  // Antes la meta vivía en el navegador; ahora va en la base y se toma de
-  // ahí. Si la base no la tiene, se usa la del navegador (o 8).
-  const GOAL_PREF_KEY = "tempo.goalHours";
+function loadGoalPref() {
+  try {
+    return Number(localStorage.getItem(GOAL_PREF_KEY)) || 8;
+  } catch {
+    return 8;
+  }
+}
 
-  function loadGoalPref() {
-    try {
-      return Number(localStorage.getItem(GOAL_PREF_KEY)) || 8;
-    } catch {
-      return 8;
+function loadGroupPref() {
+  try {
+    return localStorage.getItem(GROUP_PREF_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+const state = {
+  db: Store.emptyDB(),
+  filters: {
+    query: "",
+    general: "all",
+    range: "today",
+  },
+  groupSameDay: loadGroupPref(),
+  goalHours: loadGoalPref(),
+  expandedGroups: new Set(),
+  lastSavedAt: null,
+  storageAvailable: true,
+};
+
+const subscribers = new Set();
+
+let saveSeq = 0;
+let pendingSaves = 0;
+let loaded = false;
+let undoPoint = null;
+
+async function init() {
+  state.storageAvailable = true;
+  state.db = await Store.load();
+  state.storageAvailable = Store.isAvailable();
+  loaded = state.storageAvailable;
+  state.lastSavedAt = state.db.updatedAt ? new Date(state.db.updatedAt) : null;
+  readGoal();
+}
+
+// La meta de la base; si no tiene, la del navegador queda en la base.
+function readGoal() {
+  if (!state.db.settings) state.db.settings = { goalHours: null };
+  if (!state.db.settings.goalHours) state.db.settings.goalHours = loadGoalPref();
+  state.goalHours = state.db.settings.goalHours;
+}
+
+async function reload() {
+  const seq = saveSeq;
+  if (pendingSaves) return;
+  const db = await Store.load();
+  // Si se guardó algo mientras tanto, esta respuesta ya es vieja.
+  if (seq !== saveSeq) return;
+
+  state.storageAvailable = Store.isAvailable();
+  if (!state.storageAvailable) {
+    // Sin servidor, load() devuelve una base vacía: no debe reemplazar los datos.
+    emit();
+    return;
+  }
+
+  loaded = true;
+  state.db = db;
+  state.lastSavedAt = state.db.updatedAt ? new Date(state.db.updatedAt) : null;
+  readGoal();
+  emit();
+}
+
+function subscribe(fn) {
+  subscribers.add(fn);
+  return () => subscribers.delete(fn);
+}
+
+function emit() {
+  for (const fn of subscribers) {
+    fn(state);
+  }
+}
+
+async function commit() {
+  state.db.updatedAt = new Date().toISOString();
+  state.db.entries = C.rebuild(state.db.entries, state.db.blocks);
+  Registry.sync(state.db);
+  const thisSave = ++saveSeq;
+  const snapshot = JSON.parse(JSON.stringify(state.db));
+  emit();
+
+  // Si nunca se pudo leer el servidor, guardar borraría lo que hay en él.
+  pendingSaves += 1;
+  const result = loaded ? await Store.save(snapshot) : { ok: false, reason: "not-loaded" };
+  pendingSaves -= 1;
+  if (thisSave !== saveSeq) return result;
+
+  state.storageAvailable = Store.isAvailable();
+  if (result.ok) {
+    state.lastSavedAt = new Date();
+  } else {
+    globalThis.dispatchEvent(new CustomEvent("tempo:storage-error", { detail: result }));
+  }
+
+  emit();
+  return result;
+}
+
+function getState() {
+  return state;
+}
+
+/* ---------- Preferencias y filtros ---------- */
+
+function setGroupSameDay(enabled) {
+  state.groupSameDay = Boolean(enabled);
+
+  try {
+    localStorage.setItem(GROUP_PREF_KEY, state.groupSameDay ? "1" : "0");
+  } catch {
+    // La preferencia es solo visual; si no hay localStorage, sigue funcionando.
+  }
+
+  emit();
+  return state.groupSameDay;
+}
+
+function toggleGroupExpansion(key) {
+  if (!key) return false;
+
+  if (state.expandedGroups.has(key)) {
+    state.expandedGroups.delete(key);
+  } else {
+    state.expandedGroups.add(key);
+  }
+
+  emit();
+  return state.expandedGroups.has(key);
+}
+
+function isGroupExpanded(key) {
+  return state.expandedGroups.has(key);
+}
+
+function setDailyGoal(hours) {
+  const value = Number(hours);
+  if (!Number.isFinite(value) || value <= 0 || value > 24) return false;
+  if (value === state.goalHours) return true;
+  state.goalHours = value;
+  state.db.settings = { ...state.db.settings, goalHours: value };
+  commit();
+  return true;
+}
+
+function ensureFiltersValid() {
+  if (state.filters.general === "all") return;
+
+  const target = U.textKey(state.filters.general);
+  const match = L.names(state.db).general.find((name) => U.textKey(name) === target);
+
+  state.filters.general = match || "all";
+}
+
+function setFilter(patch) {
+  let changed = false;
+
+  for (const [key, value] of Object.entries(patch || {})) {
+    if (state.filters[key] !== value) {
+      state.filters[key] = value;
+      changed = true;
     }
   }
 
-  function loadGroupPref() {
-    try {
-      return localStorage.getItem(GROUP_PREF_KEY) === "1";
-    } catch {
-      return false;
-    }
-  }
+  if (changed) emit();
+}
 
-  const state = {
-    db: Store.emptyDB(),
-    filters: {
-      query: "",
-      general: "all",
-      range: "today",
-    },
-    groupSameDay: loadGroupPref(),
-    goalHours: loadGoalPref(),
-    expandedGroups: new Set(),
-    lastSavedAt: null,
-    storageAvailable: true,
+function resetFilters() {
+  state.filters.query = "";
+  state.filters.general = "all";
+  state.filters.range = "all";
+  emit();
+}
+
+function filteredEntries() {
+  return Q.filtered(state.db, state.filters);
+}
+
+/* ---------- Registros ---------- */
+
+function getEntry(id) {
+  return Rec.getEntry(state.db, id);
+}
+
+function getItem(id) {
+  return Rec.getItem(state.db, id);
+}
+
+function simulate(items, replaceId) {
+  return Rec.simulate(state.db, items, replaceId);
+}
+
+function replaceRecords(entries, blocks) {
+  const before = { entries: state.db.entries, blocks: state.db.blocks };
+  state.db.entries = entries;
+  state.db.blocks = blocks;
+  commit();
+  undoPoint = { ...before, stamp: state.db.updatedAt };
+}
+
+// Guarda en una sola operación. Con replaceId, sustituye ese elemento.
+function saveItems(items, replaceId) {
+  const result = simulate(items, replaceId);
+  if (!result) return null;
+  L.keepTags(state.db, result.own);
+  replaceRecords(result.entries, result.blocks);
+  return result;
+}
+
+function deleteItem(id) {
+  const item = getItem(id);
+  if (!item) return false;
+  const next = Rec.apply(state.db, [], id);
+  replaceRecords(next.entries, next.blocks);
+  return true;
+}
+
+// Solo deshace si nada cambió después (ni aquí ni en otra pestaña).
+function undo() {
+  if (!undoPoint || undoPoint.stamp !== state.db.updatedAt) return false;
+  state.db.entries = undoPoint.entries;
+  state.db.blocks = undoPoint.blocks;
+  undoPoint = null;
+  commit();
+  return true;
+}
+
+function clearEntries() {
+  // Las propuestas salen del registro: se guardan antes de borrarlo.
+  const recurring = Rep.list(state.db);
+  if (recurring.length) state.db.recurring = recurring;
+  state.db.entries = [];
+  state.db.blocks = [];
+  state.db.activeTimer = null;
+  commit();
+}
+
+/* ---------- Temporizador ---------- */
+
+function getActiveTimer() {
+  return state.db.activeTimer;
+}
+
+function startTimer(payload) {
+  if (state.db.activeTimer) return false;
+
+  state.db.activeTimer = {
+    startedAt: new Date().toISOString(),
+    generalTheme: String(payload.generalTheme || "").trim().slice(0, 80),
+    specificTheme: String(payload.specificTheme || "").trim().slice(0, 80),
+    description: String(payload.description || "").trim().slice(0, 500),
+    tags: Store.normalizeTags(payload.tags),
   };
 
-  const subscribers = new Set();
+  L.keepTags(state.db, [state.db.activeTimer]);
+  commit();
+  return true;
+}
 
-  let saveSeq = 0;
-  let pendingSaves = 0;
-  let loaded = false;
-  let undoPoint = null;
+function stopTimer() {
+  const timer = state.db.activeTimer;
+  if (!timer) return null;
 
-  async function init() {
-    state.storageAvailable = true;
-    state.db = await Store.load();
-    state.storageAvailable = Store.isAvailable();
-    loaded = state.storageAvailable;
-    state.lastSavedAt = state.db.updatedAt ? new Date(state.db.updatedAt) : null;
-    readGoal();
+  const started = new Date(timer.startedAt);
+  const now = new Date();
+  const durationSec = U.clamp(Math.round((now.getTime() - started.getTime()) / 1000), 1, 86400);
+  const entry = Store.normalizeEntry({
+    id: U.uid(),
+    date: U.isoDate(started),
+    start: `${U.pad2(started.getHours())}:${U.pad2(started.getMinutes())}`,
+    durationSec,
+    generalTheme: timer.generalTheme,
+    specificTheme: timer.specificTheme,
+    description: timer.description,
+    tags: timer.tags,
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+  });
+
+  if (!entry) return null;
+
+  state.db.entries.push(entry);
+  state.db.activeTimer = null;
+  commit();
+  return entry;
+}
+
+function cancelTimer() {
+  if (!state.db.activeTimer) return false;
+  state.db.activeTimer = null;
+  commit();
+  return true;
+}
+
+function elapsedSeconds(timer) {
+  if (!timer) return 0;
+  const started = Date.parse(timer.startedAt);
+  if (!Number.isFinite(started)) return 0;
+  return Math.max(0, Math.floor((Date.now() - started) / 1000));
+}
+
+/* ---------- Biblioteca ---------- */
+
+// Ejecuta un cambio y guarda solo si hubo algo que guardar.
+function change(result, changed) {
+  if (changed) commit();
+  return result;
+}
+
+function getLibrary() {
+  return L.library(state.db);
+}
+
+function addTheme(type, name) {
+  const result = L.add(state.db, type, name);
+  return change(result, result.added);
+}
+
+function addThemes(type, names) {
+  const result = L.addMany(state.db, type, names);
+  return change(result, result.added);
+}
+
+function renameTheme(type, oldName, newName) {
+  const result = L.rename(state.db, type, oldName, newName);
+  if (result.renamed && type === "general" && U.textKey(state.filters.general) === U.textKey(oldName)) {
+    state.filters.general = result.name;
   }
+  return change(result, result.renamed);
+}
 
-  // La meta de la base; si no tiene, la del navegador queda en la base.
-  function readGoal() {
-    if (!state.db.settings) state.db.settings = { goalHours: null };
-    if (!state.db.settings.goalHours) state.db.settings.goalHours = loadGoalPref();
-    state.goalHours = state.db.settings.goalHours;
-  }
+function removeTheme(type, name) {
+  const removed = L.remove(state.db, type, name);
+  return change(removed, removed);
+}
 
-  async function reload() {
-    const seq = saveSeq;
-    if (pendingSaves) return;
-    const db = await Store.load();
-    // Si se guardó algo mientras tanto, esta respuesta ya es vieja.
-    if (seq !== saveSeq) return;
+function clearLibrary() {
+  const cleared = L.clear(state.db);
+  return change(cleared, cleared);
+}
 
-    state.storageAvailable = Store.isAvailable();
-    if (!state.storageAvailable) {
-      // Sin servidor, load() devuelve una base vacía: no debe reemplazar los datos.
-      emit();
-      return;
-    }
+/* ---------- Tareas repetidas ---------- */
 
-    loaded = true;
-    state.db = db;
-    state.lastSavedAt = state.db.updatedAt ? new Date(state.db.updatedAt) : null;
-    readGoal();
-    emit();
-  }
+function saveRecurring(data, id) {
+  const item = Rep.save(state.db, data, id);
+  if (item) L.keepTags(state.db, [item]);
+  return change(item, Boolean(item));
+}
 
-  function subscribe(fn) {
-    subscribers.add(fn);
-    return () => subscribers.delete(fn);
-  }
+function removeRecurring(id) {
+  const removed = Rep.remove(state.db, id);
+  return change(removed, removed);
+}
 
-  function emit() {
-    for (const fn of subscribers) {
-      fn(state);
-    }
-  }
+/* ---------- Importar ---------- */
 
-  async function commit() {
-    state.db.updatedAt = new Date().toISOString();
-    state.db.entries = C.rebuild(state.db.entries, state.db.blocks);
-    Registry.sync(state.db);
-    const thisSave = ++saveSeq;
-    const snapshot = JSON.parse(JSON.stringify(state.db));
-    emit();
+function importDB(incoming, choices) {
+  const result = Imp.apply(state.db, incoming, choices);
+  commit();
+  return result;
+}
 
-    // Si nunca se pudo leer el servidor, guardar borraría lo que hay en él.
-    pendingSaves += 1;
-    const result = loaded ? await Store.save(snapshot) : { ok: false, reason: "not-loaded" };
-    pendingSaves -= 1;
-    if (thisSave !== saveSeq) return result;
-
-    state.storageAvailable = Store.isAvailable();
-    if (result.ok) {
-      state.lastSavedAt = new Date();
-    } else {
-      global.dispatchEvent(new CustomEvent("tempo:storage-error", { detail: result }));
-    }
-
-    emit();
-    return result;
-  }
-
-  function getState() {
-    return state;
-  }
-
-  /* ---------- Preferencias y filtros ---------- */
-
-  function setGroupSameDay(enabled) {
-    state.groupSameDay = Boolean(enabled);
-
-    try {
-      localStorage.setItem(GROUP_PREF_KEY, state.groupSameDay ? "1" : "0");
-    } catch {
-      // La preferencia es solo visual; si no hay localStorage, sigue funcionando.
-    }
-
-    emit();
-    return state.groupSameDay;
-  }
-
-  function toggleGroupExpansion(key) {
-    if (!key) return false;
-
-    if (state.expandedGroups.has(key)) {
-      state.expandedGroups.delete(key);
-    } else {
-      state.expandedGroups.add(key);
-    }
-
-    emit();
-    return state.expandedGroups.has(key);
-  }
-
-  function isGroupExpanded(key) {
-    return state.expandedGroups.has(key);
-  }
-
-  function setDailyGoal(hours) {
-    const value = Number(hours);
-    if (!Number.isFinite(value) || value <= 0 || value > 24) return false;
-    if (value === state.goalHours) return true;
-    state.goalHours = value;
-    state.db.settings = { ...state.db.settings, goalHours: value };
-    commit();
-    return true;
-  }
-
-  function ensureFiltersValid() {
-    if (state.filters.general === "all") return;
-
-    const target = U.textKey(state.filters.general);
-    const match = L.names(state.db).general.find((name) => U.textKey(name) === target);
-
-    state.filters.general = match || "all";
-  }
-
-  function setFilter(patch) {
-    let changed = false;
-
-    for (const [key, value] of Object.entries(patch || {})) {
-      if (state.filters[key] !== value) {
-        state.filters[key] = value;
-        changed = true;
-      }
-    }
-
-    if (changed) emit();
-  }
-
-  function resetFilters() {
-    state.filters.query = "";
-    state.filters.general = "all";
-    state.filters.range = "all";
-    emit();
-  }
-
-  function filteredEntries() {
-    return Q.filtered(state.db, state.filters);
-  }
-
-  /* ---------- Registros ---------- */
-
-  function getEntry(id) {
-    return Rec.getEntry(state.db, id);
-  }
-
-  function getItem(id) {
-    return Rec.getItem(state.db, id);
-  }
-
-  function simulate(items, replaceId) {
-    return Rec.simulate(state.db, items, replaceId);
-  }
-
-  function replaceRecords(entries, blocks) {
-    const before = { entries: state.db.entries, blocks: state.db.blocks };
-    state.db.entries = entries;
-    state.db.blocks = blocks;
-    commit();
-    undoPoint = { ...before, stamp: state.db.updatedAt };
-  }
-
-  // Guarda en una sola operación. Con replaceId, sustituye ese elemento.
-  function saveItems(items, replaceId) {
-    const result = simulate(items, replaceId);
-    if (!result) return null;
-    L.keepTags(state.db, result.own);
-    replaceRecords(result.entries, result.blocks);
-    return result;
-  }
-
-  function deleteItem(id) {
-    const item = getItem(id);
-    if (!item) return false;
-    const next = Rec.apply(state.db, [], id);
-    replaceRecords(next.entries, next.blocks);
-    return true;
-  }
-
-  // Solo deshace si nada cambió después (ni aquí ni en otra pestaña).
-  function undo() {
-    if (!undoPoint || undoPoint.stamp !== state.db.updatedAt) return false;
-    state.db.entries = undoPoint.entries;
-    state.db.blocks = undoPoint.blocks;
-    undoPoint = null;
-    commit();
-    return true;
-  }
-
-  function clearEntries() {
-    // Las propuestas salen del registro: se guardan antes de borrarlo.
-    const recurring = Rep.list(state.db);
-    if (recurring.length) state.db.recurring = recurring;
-    state.db.entries = [];
-    state.db.blocks = [];
-    state.db.activeTimer = null;
-    commit();
-  }
-
-  /* ---------- Temporizador ---------- */
-
-  function getActiveTimer() {
-    return state.db.activeTimer;
-  }
-
-  function startTimer(payload) {
-    if (state.db.activeTimer) return false;
-
-    state.db.activeTimer = {
-      startedAt: new Date().toISOString(),
-      generalTheme: String(payload.generalTheme || "").trim().slice(0, 80),
-      specificTheme: String(payload.specificTheme || "").trim().slice(0, 80),
-      description: String(payload.description || "").trim().slice(0, 500),
-      tags: Store.normalizeTags(payload.tags),
-    };
-
-    L.keepTags(state.db, [state.db.activeTimer]);
-    commit();
-    return true;
-  }
-
-  function stopTimer() {
-    const timer = state.db.activeTimer;
-    if (!timer) return null;
-
-    const started = new Date(timer.startedAt);
-    const now = new Date();
-    const durationSec = U.clamp(Math.round((now.getTime() - started.getTime()) / 1000), 1, 86400);
-    const entry = Store.normalizeEntry({
-      id: U.uid(),
-      date: U.isoDate(started),
-      start: `${U.pad2(started.getHours())}:${U.pad2(started.getMinutes())}`,
-      durationSec,
-      generalTheme: timer.generalTheme,
-      specificTheme: timer.specificTheme,
-      description: timer.description,
-      tags: timer.tags,
-      createdAt: now.toISOString(),
-      updatedAt: now.toISOString(),
-    });
-
-    if (!entry) return null;
-
-    state.db.entries.push(entry);
-    state.db.activeTimer = null;
-    commit();
-    return entry;
-  }
-
-  function cancelTimer() {
-    if (!state.db.activeTimer) return false;
-    state.db.activeTimer = null;
-    commit();
-    return true;
-  }
-
-  function elapsedSeconds(timer) {
-    if (!timer) return 0;
-    const started = Date.parse(timer.startedAt);
-    if (!Number.isFinite(started)) return 0;
-    return Math.max(0, Math.floor((Date.now() - started) / 1000));
-  }
-
-  /* ---------- Biblioteca ---------- */
-
-  // Ejecuta un cambio y guarda solo si hubo algo que guardar.
-  function change(result, changed) {
-    if (changed) commit();
-    return result;
-  }
-
-  function getLibrary() {
-    return L.library(state.db);
-  }
-
-  function addTheme(type, name) {
-    const result = L.add(state.db, type, name);
-    return change(result, result.added);
-  }
-
-  function addThemes(type, names) {
-    const result = L.addMany(state.db, type, names);
-    return change(result, result.added);
-  }
-
-  function renameTheme(type, oldName, newName) {
-    const result = L.rename(state.db, type, oldName, newName);
-    if (result.renamed && type === "general" && U.textKey(state.filters.general) === U.textKey(oldName)) {
-      state.filters.general = result.name;
-    }
-    return change(result, result.renamed);
-  }
-
-  function removeTheme(type, name) {
-    const removed = L.remove(state.db, type, name);
-    return change(removed, removed);
-  }
-
-  function clearLibrary() {
-    const cleared = L.clear(state.db);
-    return change(cleared, cleared);
-  }
-
-  /* ---------- Tareas repetidas ---------- */
-
-  function saveRecurring(data, id) {
-    const item = Rep.save(state.db, data, id);
-    if (item) L.keepTags(state.db, [item]);
-    return change(item, Boolean(item));
-  }
-
-  function removeRecurring(id) {
-    const removed = Rep.remove(state.db, id);
-    return change(removed, removed);
-  }
-
-  /* ---------- Importar ---------- */
-
-  function importDB(incoming, choices) {
-    const result = Imp.apply(state.db, incoming, choices);
-    commit();
-    return result;
-  }
-
-  App.State = {
-    init,
-    reload,
-    subscribe,
-    getState,
-    setGroupSameDay,
-    toggleGroupExpansion,
-    isGroupExpanded,
-    setDailyGoal,
-    ensureFiltersValid,
-    setFilter,
-    resetFilters,
-    filteredEntries,
-    getEntry,
-    getItem,
-    simulate,
-    saveItems,
-    deleteItem,
-    undo,
-    clearEntries,
-    getActiveTimer,
-    startTimer,
-    stopTimer,
-    cancelTimer,
-    elapsedSeconds,
-    getLibrary,
-    addTheme,
-    addThemes,
-    renameTheme,
-    removeTheme,
-    clearLibrary,
-    saveRecurring,
-    removeRecurring,
-    importDB,
-    // Lecturas sobre la base actual.
-    rangeStart: Q.rangeStart,
-    rangeLabel: Q.rangeLabel,
-    groupEntries: Q.group,
-    themeBreakdown: Q.themeBreakdown,
-    todayEntries: () => Q.today(state.db),
-    weekTotal: () => Q.weekTotal(state.db),
-    averagePerDay: () => Q.averagePerDay(state.db),
-    getThemeNames: () => L.names(state.db),
-    getThemeUsage: () => L.usageAll(state.db),
-    sortedLibrary: (type, usage) => L.sorted(state.db, type, usage),
-    tagOptions: (all) => L.tagOptions(state.db, all),
-    libraryHas: (type, name) => L.has(state.db, type, name),
-    usedThemesNotSaved: (type) => L.unsaved(state.db, type),
-    quickMeetings: () => Rep.suggestions(state.db),
-    getRecurring: () => Rep.list(state.db),
-    compareImport: (incoming) => Imp.compare(state.db, incoming),
-    resolveConflict: Imp.resolve,
-  };
-})(window);
+export const State = {
+  init,
+  reload,
+  subscribe,
+  getState,
+  setGroupSameDay,
+  toggleGroupExpansion,
+  isGroupExpanded,
+  setDailyGoal,
+  ensureFiltersValid,
+  setFilter,
+  resetFilters,
+  filteredEntries,
+  getEntry,
+  getItem,
+  simulate,
+  saveItems,
+  deleteItem,
+  undo,
+  clearEntries,
+  getActiveTimer,
+  startTimer,
+  stopTimer,
+  cancelTimer,
+  elapsedSeconds,
+  getLibrary,
+  addTheme,
+  addThemes,
+  renameTheme,
+  removeTheme,
+  clearLibrary,
+  saveRecurring,
+  removeRecurring,
+  importDB,
+  // Lecturas sobre la base actual.
+  rangeStart: Q.rangeStart,
+  rangeLabel: Q.rangeLabel,
+  groupEntries: Q.group,
+  themeBreakdown: Q.themeBreakdown,
+  todayEntries: () => Q.today(state.db),
+  weekTotal: () => Q.weekTotal(state.db),
+  averagePerDay: () => Q.averagePerDay(state.db),
+  getThemeNames: () => L.names(state.db),
+  getThemeUsage: () => L.usageAll(state.db),
+  sortedLibrary: (type, usage) => L.sorted(state.db, type, usage),
+  tagOptions: (all) => L.tagOptions(state.db, all),
+  libraryHas: (type, name) => L.has(state.db, type, name),
+  usedThemesNotSaved: (type) => L.unsaved(state.db, type),
+  quickMeetings: () => Rep.suggestions(state.db),
+  getRecurring: () => Rep.list(state.db),
+  compareImport: (incoming) => Imp.compare(state.db, incoming),
+  resolveConflict: Imp.resolve,
+};
