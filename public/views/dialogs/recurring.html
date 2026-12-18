@@ -1,0 +1,54 @@
+  <dialog id="recurringDialog" class="dialog dialog--library">
+    <header class="dialog__head">
+      <div>
+        <h2>Tareas repetidas</h2>
+        <p>Aparecen como botones sobre el formulario: un clic lo rellena y solo ajustas la hora.</p>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+
+    <div class="dialog__body">
+      <ul class="recurring-list" id="recurringList"></ul>
+
+      <form id="recurringForm" class="library-group recurring-form" novalidate>
+        <h3 id="recurringFormTitle">Nueva tarea repetida</h3>
+        <label class="field">
+          <span class="field__label">Nombre</span>
+          <input class="input" type="text" id="rName" maxlength="40" placeholder="Reunión con Andrés" autocomplete="off">
+        </label>
+        <div class="form-grid form-grid--themes">
+          <label class="field">
+            <span class="field__label">Inicio</span>
+            <input class="input input--time" type="text" id="rStart" placeholder="3:00 PM" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span class="field__label">Fin</span>
+            <input class="input input--time" type="text" id="rEnd" placeholder="3:30 PM" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span class="field__label">Tema general</span>
+            <input class="input" type="text" id="rGeneral" list="generalThemes" maxlength="80" autocomplete="off">
+          </label>
+          <label class="field">
+            <span class="field__label">Tema específico</span>
+            <input class="input" type="text" id="rSpecific" list="specificThemes" maxlength="80" autocomplete="off">
+          </label>
+        </div>
+        <label class="field">
+          <span class="field__label">Descripción <span class="field__optional">una fecha como 14-12 cambia sola a la del día</span></span>
+          <textarea class="input textarea" id="rDescription" rows="2" maxlength="500"></textarea>
+        </label>
+        <div class="field">
+          <label class="field__label" for="rTags">Etiquetas <span class="field__optional">opcional</span></label>
+          <div class="tagbox" data-tagbox="rTags"></div>
+        </div>
+        <p class="form-error" id="recurringError" role="alert"></p>
+        <div class="dialog__actions">
+          <button type="button" class="btn btn--ghost btn--sm" id="recurringCancelBtn" hidden>Cancelar edición</button>
+          <button type="submit" class="btn btn--primary btn--sm" id="recurringSaveBtn">Crear tarea</button>
+        </div>
+      </form>
+    </div>
+  </dialog>

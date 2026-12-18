@@ -1,0 +1,161 @@
+/* ---------- Filtros ---------- */
+
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.search {
+  position: relative;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.search__icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  width: 15px;
+  height: 15px;
+  color: var(--text-muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.search__input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px 0 35px;
+  font-size: 12.5px;
+  color: var(--text);
+  background: rgba(18, 21, 29, 0.6);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease;
+}
+
+.search__input:focus {
+  outline: none;
+  background: var(--surface);
+  border-color: var(--accent-line);
+}
+
+.chips {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  background: rgba(18, 21, 29, 0.6);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.chip {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  border-radius: 7px;
+  transition:
+    color 0.16s ease,
+    background 0.16s ease;
+}
+
+.chip:hover {
+  color: var(--text-soft);
+}
+
+.chip.is-active {
+  color: var(--text);
+  background: var(--surface-3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.select-wrap {
+  position: relative;
+  flex: none;
+}
+
+.select {
+  height: 38px;
+  min-width: 158px;
+  padding: 0 32px 0 12px;
+  font-size: 12.5px;
+  color: var(--text-soft);
+  appearance: none;
+  cursor: pointer;
+  background: rgba(18, 21, 29, 0.6);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  transition:
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.select:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.select:focus {
+  outline: none;
+  border-color: var(--accent-line);
+}
+
+.select-wrap svg {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+/* Pantallas chicas */
+
+@media (max-width: 880px) {
+  .filters {
+    flex-wrap: wrap;
+  }
+
+  .search {
+    flex: 1 1 100%;
+  }
+
+  .chips {
+    flex: 1 1 auto;
+  }
+
+  .select-wrap {
+    flex: 1 1 auto;
+  }
+
+  .select {
+    width: 100%;
+  }
+}
+
+@media (max-width: 720px) {
+  .chip {
+    flex: 1;
+    padding: 0 6px;
+  }
+}
+
+@media (max-width: 520px) {
+  .chips {
+    order: 2;
+    width: 100%;
+  }
+
+  .select-wrap {
+    order: 3;
+    width: 100%;
+  }
+}

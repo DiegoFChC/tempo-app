@@ -1,0 +1,251 @@
+/* ---------- Composer ---------- */
+
+.composer {
+  padding: 22px;
+  margin-bottom: 22px;
+}
+
+.composer__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.composer__head h2 {
+  font-size: 15.5px;
+  font-weight: 600;
+}
+
+.composer__head p {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.kbd-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-top: 2px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.composer form {
+  display: grid;
+  gap: 14px;
+}
+
+.form-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.form-grid--time {
+  grid-template-columns: 1.15fr 0.85fr 0.85fr 0.95fr;
+}
+
+.form-grid--themes {
+  grid-template-columns: 1fr 1fr;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field__label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding-left: 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.field__optional {
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  text-transform: none;
+  color: var(--text-muted);
+  opacity: 0.7;
+}
+
+.input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  font-size: 13.5px;
+  color: var(--text);
+  background: rgba(9, 11, 16, 0.55);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.input:hover {
+  border-color: var(--border-strong);
+}
+
+.input:focus {
+  outline: none;
+  background: rgba(9, 11, 16, 0.8);
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px rgba(139, 124, 246, 0.11);
+}
+
+.input.is-invalid {
+  border-color: rgba(248, 113, 113, 0.55);
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.08);
+}
+
+.textarea {
+  height: auto;
+  min-height: 62px;
+  padding: 10px 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+input[type="date"].input,
+.input--time {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0.4;
+  cursor: pointer;
+  filter: invert(1);
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 0.75;
+}
+
+/* Los campos con <datalist> conservan las sugerencias, pero sin la flecha nativa. */
+input[list]::-webkit-calendar-picker-indicator {
+  display: none !important;
+}
+
+.field--static {
+  justify-content: flex-end;
+}
+
+.duration-badge {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 12px;
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-soft);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: rgba(139, 124, 246, 0.06);
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.duration-badge.is-valid {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-style: solid;
+  border-color: var(--accent-line);
+}
+
+.duration-badge.is-invalid {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: rgba(248, 113, 113, 0.4);
+}
+
+.composer__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 2px;
+}
+
+.composer__actions {
+  display: flex;
+  gap: 9px;
+  margin-left: auto;
+}
+
+.form-error {
+  min-height: 16px;
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--danger);
+}
+
+.form-error:empty {
+  min-height: 0;
+  visibility: hidden;
+}
+
+/* Pantallas chicas */
+
+@media (max-width: 720px) {
+  .composer {
+    padding: 18px;
+  }
+
+  .composer__head p {
+    display: none;
+  }
+
+  .kbd-hint {
+    display: none;
+  }
+
+  .form-grid--time {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .form-grid--themes {
+    grid-template-columns: 1fr;
+  }
+
+  .field--date {
+    grid-column: span 2;
+  }
+
+  .composer__foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .composer__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin-left: 0;
+  }
+
+  .composer__actions .btn {
+    padding: 0 10px;
+  }
+}
+
+@media (max-width: 520px) {
+  .composer__actions {
+    grid-template-columns: 1fr;
+  }
+}

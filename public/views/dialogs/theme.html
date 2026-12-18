@@ -1,0 +1,28 @@
+  <dialog id="themeDialog" class="dialog dialog--sm">
+    <form id="themeForm" novalidate>
+      <header class="dialog__head">
+        <div>
+          <h2 id="themeDialogTitle">Editar etiqueta</h2>
+          <p id="themeDialogMessage">Cambia el nombre de la etiqueta guardada.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+
+      <div class="dialog__body">
+        <label class="field">
+          <span class="field__label" id="themeDialogLabel">Nombre de la etiqueta</span>
+          <input class="input" type="text" id="themeNameInput" maxlength="80" autocomplete="off" required>
+        </label>
+        <p class="form-error" id="themeDialogError" role="alert"></p>
+      </div>
+
+      <footer class="dialog__foot dialog__foot--end">
+        <div class="dialog__actions">
+          <button type="button" class="btn btn--ghost" data-close-dialog>Cancelar</button>
+          <button type="submit" class="btn btn--primary">Guardar cambios</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>

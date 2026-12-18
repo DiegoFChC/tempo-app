@@ -1,0 +1,41 @@
+/* ---------- Tareas repetidas ---------- */
+
+.recurring-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recurring-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 8px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.recurring-item__body {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.recurring-item__body span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.dialog .recurring-form {
+  display: grid;
+  max-height: none;
+}
+
+.recurring-form h3 {
+  font-size: 13px;
+}

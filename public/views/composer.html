@@ -1,0 +1,110 @@
+      <section class="composer card" aria-labelledby="composerTitle">
+        <div class="composer__head">
+          <div>
+            <h2 id="composerTitle">Registrar tiempo</h2>
+            <p>Añade una entrada manual o pon el cronómetro en marcha.</p>
+          </div>
+          <div class="composer__tools">
+            <button type="button" class="btn btn--soft btn--sm" id="pasteBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v2H9zM9 11h6M9 15h4"/></svg>
+              Pegar texto
+            </button>
+            <button type="button" class="btn btn--soft btn--sm" id="libraryBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 5.5v15"/><path d="M8 7h8M8 11h6"/></svg>
+              Biblioteca
+            </button>
+            <span class="kbd-hint" aria-hidden="true"><kbd>Ctrl</kbd><span>+</span><kbd>Enter</kbd></span>
+          </div>
+        </div>
+
+        <form id="entryForm" novalidate>
+          <div class="daily-quick" id="dailyQuick" role="group" aria-label="Tareas repetidas"></div>
+          <div class="form-grid form-grid--time">
+            <label class="field field--date">
+              <span class="field__label">Fecha</span>
+              <input class="input" type="date" id="fDate" required>
+            </label>
+            <label class="field">
+              <span class="field__label">Inicio</span>
+              <input class="input input--time" type="text" id="fStart" placeholder="8:00 AM" autocomplete="off" spellcheck="false" title="Escribe 8, 830, 5pm o 15:00">
+            </label>
+            <label class="field">
+              <span class="field__label">Fin</span>
+              <input class="input input--time" type="text" id="fEnd" placeholder="5:00 PM" autocomplete="off" spellcheck="false" title="Escribe 8, 830, 5pm o 15:00">
+            </label>
+            <div class="field field--static">
+              <span class="field__label">Duración</span>
+              <div class="duration-badge" id="durationPreview">—</div>
+            </div>
+          </div>
+
+          <div class="flex-row">
+            <label class="toggle" title="Deja fuera el almuerzo y las demás entradas del día, y se reacomoda si cambian">
+              <input type="checkbox" id="fFlex">
+              <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span>
+              <span class="toggle__label">Ajustar a los huecos del día</span>
+            </label>
+            <div class="flex-row__lunch" id="fLunchField" hidden>
+              <label for="fLunch">Almuerzo</label>
+              <select class="select select--sm" id="fLunch">
+                <option value="auto">Automático (1 PM o 12 PM)</option>
+                <option value="12:00">12:00 PM</option>
+                <option value="13:00">1:00 PM</option>
+                <option value="custom">Otra hora…</option>
+                <option value="none">Sin almuerzo</option>
+              </select>
+              <input class="input input--time" type="text" id="fLunchTime" placeholder="2:30 PM" autocomplete="off" aria-label="Hora del almuerzo" hidden>
+            </div>
+          </div>
+          <div class="plan" id="fPlan" aria-live="polite" hidden></div>
+
+          <div class="form-grid form-grid--themes">
+            <div class="field">
+              <div class="field__head">
+                <label class="field__label" for="fGeneral">Tema general</label>
+                <button type="button" class="theme-save" data-save-theme="general" data-input="fGeneral">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                  <span>Guardar</span>
+                </button>
+              </div>
+              <input class="input" type="text" id="fGeneral" list="generalThemes" placeholder="Trabajo, Personal…" maxlength="80" autocomplete="off">
+              <div class="quick-chips" id="generalQuick" role="group" aria-label="Temas generales guardados" hidden></div>
+            </div>
+            <div class="field">
+              <div class="field__head">
+                <label class="field__label" for="fSpecific">Tema específico</label>
+                <button type="button" class="theme-save" data-save-theme="specific" data-input="fSpecific">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                  <span>Guardar</span>
+                </button>
+              </div>
+              <input class="input" type="text" id="fSpecific" list="specificThemes" placeholder="Diseño, Reunión…" maxlength="80" autocomplete="off">
+              <div class="quick-chips" id="specificQuick" role="group" aria-label="Temas específicos guardados" hidden></div>
+            </div>
+          </div>
+
+          <label class="field">
+            <span class="field__label">Descripción <span class="field__optional">opcional</span></span>
+            <textarea class="input textarea" id="fDescription" rows="2" maxlength="500" placeholder="¿En qué trabajaste?"></textarea>
+          </label>
+
+          <div class="field">
+            <label class="field__label" for="fTags">Etiquetas <span class="field__optional">opcional</span></label>
+            <div class="tagbox" data-tagbox="fTags"></div>
+          </div>
+
+          <div class="composer__foot">
+            <p class="form-error" id="formError" role="alert"></p>
+            <div class="composer__actions">
+              <button type="button" class="btn btn--ghost" id="startTimerBtn">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+                Iniciar temporizador
+              </button>
+              <button type="submit" class="btn btn--primary" id="saveEntryBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                Guardar entrada
+              </button>
+            </div>
+          </div>
+        </form>
+      </section>

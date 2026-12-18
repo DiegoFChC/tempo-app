@@ -10,7 +10,7 @@ Requiere Docker con Compose:
 docker compose up -d --build
 ```
 
-`--build` hace falta la primera vez y cada vez que cambia el código.
+`--build` hace falta solo la primera vez. El contenedor lee el código de esta carpeta: los cambios en `public/` se ven al recargar la página, y si cambia `server.js` el servidor se reinicia solo (lo hace `watch.js`, que revisa el archivo cada segundo; también funciona al cambiar de rama con git).
 
 Luego abre <http://localhost:43871>.
 
@@ -53,6 +53,46 @@ SQLite sería útil si fueran muchos usuarios o consultas complejas; aquí no ap
 Al importar y al exportar eliges el periodo: todo, hoy, 7 o 30 días, un día o un rango de fechas. Importar un periodo solo combina esos días; el resto de tu registro no cambia.
 
 El JSON incluye siempre tu biblioteca completa y las etiquetas en uso. Las etiquetas nuevas se guardan solas en la biblioteca al registrar o importar.
+
+### Usar Tempo en dos PCs
+
+Exporta el JSON en un PC e impórtalo en el otro. Cada tema y etiqueta tiene un id que no cambia, así que:
+
+- Si renombras un tema en un PC, al importar se renombra también en el otro (gana el cambio más reciente), sin conflictos en los registros.
+- Si el mismo tema se creó en los dos PCs, queda uno solo con el mismo id en ambos.
+- Si quitas algo de la biblioteca en un PC, el otro también lo quita al importar.
+- `PayComp` y `paycomp` son el mismo tema: se escribe como está en la biblioteca.
+
+## Formato del archivo (versión 3)
+
+Cada tema y etiqueta se guarda una vez; los registros apuntan a su `id`.
+
+```jsonc
+{
+  "version": 3,
+  "settings": { "goalHours": 8 },               // meta diaria
+  "themes": [                                    // temas generales y específicos
+    { "id": "…", "type": "general", "name": "PayComp", "saved": true, "updatedAt": "…" }
+  ],
+  "tags": [ { "id": "…", "name": "Jira", "saved": true, "updatedAt": "…" } ],
+  "records": [
+    // entrada: fin menor que el inicio = termina al día siguiente; puede llevar segundos (temporizador)
+    { "id": "…", "kind": "entry", "date": "2026-12-14", "start": "09:00", "end": "10:00",
+      "generalId": "…", "specificId": null, "description": "…", "tagIds": ["…"],
+      "createdAt": "…", "updatedAt": "…" },
+    // bloque ajustable: las partes no se guardan, se calculan al abrir
+    { "id": "…", "kind": "block", "date": "2026-12-14", "start": "08:00", "end": "17:00", "lunch": "auto", … }
+  ],
+  "recurring": [ { "id": "…", "name": "Daily PayComp", "start": "09:30", "end": "09:40", "generalId": "…", … } ],
+  "activeTimer": null,
+  "createdAt": "…",
+  "updatedAt": "…"
+}
+```
+
+- `saved`: está en la biblioteca. Lo que no está guardado ni se usa desaparece solo. Lo que se quita de la biblioteca queda con `"removed": true` para que el otro PC se entere.
+- Los archivos viejos (versión 1 y 2, con `entries`, `blocks` y `library`) se convierten solos al abrir o importar. La primera vez que se guarda en versión 3, el servidor deja una copia del archivo viejo en `tempo.v2-backup.json`, junto a `tempo.json`.
+- Una versión de Tempo anterior a esta no sabe leer el formato 3.
 
 ## Registrar rápido
 
@@ -108,19 +148,70 @@ almuerzo 1pm
 ## Estructura
 
 ```
-clockify-clone/
+tempo-app/
 ├── Dockerfile
 ├── docker-compose.yml
-├── .dockerignore
-├── server.js              # servidor HTTP + API /api/db
+├── server.js                  # servidor HTTP + API /api/db
 ├── package.json
-├── data/                  # JSON local cuando corres sin Docker
-├── public/
-│   ├── index.html
-│   ├── css/
-│   └── js/
-└── README.md
+├── data/                      # JSON local cuando corres sin Docker (no se sube)
+├── test/                      # pruebas de la lógica y del armado de la página (npm test)
+└── public/
+    ├── index.html             # esqueleto: dice dónde va cada parte
+    ├── views/                 # partes de la página (el servidor las junta)
+    │   ├── styles.html        # lista de hojas de estilo, en orden
+    │   ├── scripts.html       # carga js/app.js (módulo)
+    │   ├── sidebar.html, topbar.html, timer.html, composer.html, filters.html, log.html
+    │   └── dialogs/           # edit, paste, library, export, import, merge, recurring, theme, confirm
+    ├── css/
+    │   ├── base/              # variables (colores, espacios) y reset
+    │   ├── layout/            # app, sidebar y main
+    │   └── components/        # un archivo por componente
+    └── js/
+        ├── core/              # lógica pura, sin pantalla ni datos guardados
+        │   ├── utils.js       # fechas, duraciones, comparar y limpiar nombres
+        │   ├── schedule.js    # horas AM/PM, bloques ajustables y cruces
+        │   └── paste.js       # leer registros pegados como texto
+        ├── data/              # la base: reglas, carga y guardado
+        │   ├── registry.js    # temas y etiquetas con id (una sola vez cada uno)
+        │   ├── storage.js     # formato del archivo, migración, leer y guardar
+        │   ├── export.js      # JSON, CSV y Excel
+        │   ├── queries.js     # filtros, grupos por día y totales
+        │   ├── library.js     # biblioteca de temas y etiquetas
+        │   ├── records.js     # entradas, bloques y vista previa al guardar
+        │   ├── recurring.js   # tareas repetidas
+        │   ├── importer.js    # comparar y combinar al importar
+        │   └── state.js       # estado: guardar, recargar, deshacer, preferencias
+        ├── ui/                # pantalla: un archivo por parte
+        │   ├── ui.js          # avisos y confirmaciones
+        │   ├── render.js      # resumen, filtros, temas y registro por día
+        │   ├── form.js        # campos compartidos por registrar y editar
+        │   ├── composer.js    # formulario principal y cronómetro
+        │   ├── tags.js        # selector de etiquetas
+        │   ├── timer.js       # cronómetro en vivo
+        │   └── dialogs/
+        │       ├── edit.js        # editar y eliminar
+        │       ├── paste.js       # pegar registros
+        │       ├── recurring.js   # tareas repetidas
+        │       ├── library.js     # biblioteca de temas y etiquetas
+        │       └── data.js        # exportar, importar y borrar
+        └── app.js             # arranque: conecta los módulos
 ```
+
+Los módulos de `data/` (salvo `state.js`) reciben la base y no guardan: `state.js` aplica sus cambios y guarda. Así la lógica se prueba sin navegador.
+
+### Módulos de JavaScript
+
+Cada archivo de `js/` es un módulo: arriba dice qué usa (`import { Storage } from "./storage.js";`) y exporta lo suyo (`export const Library = { … }`). La página carga solo `js/app.js` y el navegador trae el resto siguiendo los `import`, en el orden correcto. No hay variables globales.
+
+Las pruebas importan los módulos directo (`test/schedule.test.mjs`). `public/js/package.json` le dice a Node que esos archivos son módulos.
+
+### Cómo se arma la página
+
+`index.html` es solo el esqueleto. Donde va cada parte tiene una línea como `<!-- include views/composer.html -->`, y al pedir la página el servidor (`renderHTML` en `server.js`) la reemplaza por ese archivo. El navegador recibe una sola página completa, igual que antes. Por eso la app se abre siempre a través del servidor, no abriendo el archivo directo.
+
+Para agregar un diálogo: crea `views/dialogs/nombre.html`, agrega su línea `include` en `index.html` y, si necesita estilos o código, su archivo en `css/components/` (sumándolo a `views/styles.html`) y en `js/ui/dialogs/` (importándolo desde quien lo use).
+
+Cada archivo de `css/` tiene todo lo de su parte, incluidos al final sus ajustes para pantallas chicas (`/* Pantallas chicas */`). El orden de `views/styles.html` importa: si dos reglas chocan, gana la que se carga después.
 
 ## Pruebas
 

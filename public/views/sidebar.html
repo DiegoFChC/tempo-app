@@ -1,0 +1,60 @@
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand__mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <circle cx="16" cy="17" r="9.5" stroke="currentColor" stroke-width="2" opacity=".55"/>
+            <path d="M16 11v6.2l4 2.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M12.5 3.5h7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="16" cy="17" r="1.7" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="brand__text">
+          <strong>Tempo</strong>
+          <span>registro de tiempo</span>
+        </div>
+      </div>
+
+      <section class="today-card" aria-label="Resumen de hoy">
+        <div class="today-card__head">
+          <span class="eyebrow">Hoy</span>
+          <span class="today-card__date" id="sideDate">—</span>
+        </div>
+        <strong class="today-card__value" id="statToday">0 min</strong>
+        <span class="today-card__meta" id="statTodayMeta">Sin registros todavía</span>
+        <div class="today-card__rows">
+          <div><span>Esta semana</span><strong id="statWeek">0 min</strong></div>
+          <div title="Promedio de los días con registros"><span>Media por día</span><strong id="statAvg">—</strong></div>
+          <div><label for="goalInput">Meta diaria (horas)</label><input class="goal-input" type="number" id="goalInput" min="1" max="24" step="0.5"></div>
+        </div>
+      </section>
+
+      <section class="themes" aria-label="Distribución por temas">
+        <div class="section-head">
+          <h2>Temas</h2>
+          <span class="section-head__hint" id="themeRange">Hoy</span>
+        </div>
+        <div class="theme-list" id="themeBreakdown"></div>
+      </section>
+
+      <div class="sidebar__foot">
+        <div class="data-actions">
+          <button type="button" class="btn btn--soft btn--sm" id="exportBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+            Exportar
+          </button>
+          <button type="button" class="btn btn--soft btn--sm" id="importBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></svg>
+            Importar
+          </button>
+        </div>
+        <div class="file-sync">
+          <button type="button" class="btn btn--soft btn--sm file-sync__btn" id="fileSyncBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v5h.582m14.356 2A8.001 8.001 0 0 0 4.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 0 1-13.357 2m13.357-2H15"/></svg>
+            <span id="fileSyncLabel">Datos en servidor</span>
+          </button>
+          <p class="file-sync__status" id="fileSyncStatus">Conectando con el servidor…</p>
+        </div>
+        <p class="save-note"><span class="save-dot" aria-hidden="true"></span><span id="saveNote">Guardado automático en servidor</span></p>
+        <button type="button" class="link-danger" id="wipeBtn">Borrar registros</button>
+      </div>
+    </aside>

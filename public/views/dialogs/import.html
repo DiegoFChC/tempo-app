@@ -1,0 +1,22 @@
+  <dialog id="importDialog" class="dialog dialog--sm">
+    <header class="dialog__head">
+      <div>
+        <h2>Importar datos</h2>
+        <p>Lo que esté igual no se toca. Si algo es distinto, eliges qué dejar.</p>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+
+    <div class="dialog__body">
+      <div class="period" id="importPeriod"></div>
+    </div>
+
+    <footer class="dialog__foot dialog__foot--end">
+      <div class="dialog__actions">
+        <button type="button" class="btn btn--ghost" data-close-dialog>Cancelar</button>
+        <button type="button" class="btn btn--primary" id="importConfirm">Importar</button>
+      </div>
+    </footer>
+  </dialog>

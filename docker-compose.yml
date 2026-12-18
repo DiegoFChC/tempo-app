@@ -3,8 +3,8 @@ services:
     build: .
     container_name: tempo
     restart: unless-stopped
-    # Se reinicia solo si cambia server.js.
-    command: node --watch server.js
+    # Reinicia el servidor cuando cambia server.js (ver watch.js).
+    command: node watch.js
     ports:
       - "43871:43871"
     environment:

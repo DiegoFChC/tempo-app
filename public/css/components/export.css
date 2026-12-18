@@ -1,0 +1,100 @@
+/* ---------- Export dialog ---------- */
+
+.export-options {
+  display: grid;
+  gap: 8px;
+}
+
+.export-option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 14px;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    transform 0.16s ease;
+}
+
+.export-option:hover {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.export-option:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+
+.export-option:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.period {
+  display: grid;
+  gap: 10px;
+}
+
+.period .select {
+  width: 100%;
+}
+
+.period__dates {
+  display: flex;
+  gap: 10px;
+}
+
+.period__dates[hidden],
+.period__dates [hidden] {
+  display: none;
+}
+
+.period__dates .field {
+  flex: 1;
+}
+
+.period__summary {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.export-option__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: 10px;
+}
+
+.export-option__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.export-option__body strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.export-option__body span {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}

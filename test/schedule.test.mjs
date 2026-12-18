@@ -1,18 +1,23 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
+import { Schedule as C } from "../public/js/core/schedule.js";
+import { Paste } from "../public/js/core/paste.js";
+import { Utils as U } from "../public/js/core/utils.js";
+import { Storage } from "../public/js/data/storage.js";
+import { Library as L } from "../public/js/data/library.js";
+import { Registry } from "../public/js/data/registry.js";
+import { Importer as Imp } from "../public/js/data/importer.js";
+import { State as S } from "../public/js/data/state.js";
 
-global.window = globalThis;
-global.fetch = async (url, options) =>
+// Sin servidor: guardar responde bien y leer devuelve una base vacía.
+globalThis.fetch = async (url, options) =>
   options && options.method === "PUT"
     ? { ok: true, json: async () => ({ ok: true }) }
     : { ok: true, json: async () => ({}) };
-for (const file of ["utils", "schedule", "storage", "state", "paste"]) {
-  require(`../public/js/${file}.js`);
-}
-
-const { Schedule: C, State: S, Storage, Paste, Utils: U } = window.Tempo;
+const __dirname = import.meta.dirname;
 const DAY = "2026-12-14";
 const work = (patch) => ({
   date: DAY, start: "08:00", end: "17:00", flexible: true, lunch: "auto",
@@ -25,6 +30,8 @@ const meeting = (start, end, patch) => ({
 const parts = (entries) =>
   entries.filter((e) => e.blockId).map((e) => `${e.start}-${U.endTime(e.start, e.durationSec)}`);
 const current = () => parts(S.getState().db.entries);
+// La base en memoria, como queda en el archivo JSON.
+const asFile = (db) => JSON.stringify(Storage.toFile(db));
 
 test.beforeEach(async () => {
   await S.init();
@@ -122,14 +129,14 @@ test("avisa de cruces entre fijas y entre bloques, no entre bloque y fija", () =
 
 test("exportar e importar conserva bloques; una copia vieja no revierte la conversión", () => {
   const [id] = S.saveItems([work({ flexible: false })]).ids;
-  const old = JSON.stringify(S.getState().db).replaceAll(/"updatedAt":"20\d\d/g, '"updatedAt":"2001');
+  const old = asFile(S.getState().db).replaceAll(/"updatedAt":"20\d\d/g, '"updatedAt":"2001');
   S.saveItems([work()], id);
 
   S.importDB(Storage.parseImport(old));
   assert.deepEqual(current(), ["08:00-13:00", "14:00-17:00"]);
   assert.equal(S.getState().db.entries.length, 2);
 
-  const copy = Storage.parseImport(JSON.stringify(S.getState().db));
+  const copy = Storage.parseImport(asFile(S.getState().db));
   assert.deepEqual(parts(copy.entries).sort(), current().sort());
   S.importDB(copy);
   assert.equal(S.getState().db.entries.length, 2);
@@ -198,7 +205,7 @@ test("exporta e importa solo el periodo elegido, con sus etiquetas", () => {
   copy.blocks[0].description = "Corregido";
   copy.blocks[0].updatedAt = "2099-01-01T00:00:00.000Z";
   const total = db.entries.length;
-  const result = S.importDB(Storage.parseImport(JSON.stringify(copy)));
+  const result = S.importDB(Storage.parseImport(asFile(copy)));
   assert.deepEqual([result.added, result.updated], [0, 1]);
   assert.equal(S.getState().db.entries.length, total);
   assert.ok(S.getState().db.entries.some((e) => e.description === "Corregido"));
@@ -214,7 +221,8 @@ test("guarda las etiquetas nuevas en la biblioteca", () => {
 
   // Una etiqueta usada que no está guardada también sale en el JSON.
   S.removeTheme("tags", "WOPR");
-  assert.ok(Storage.sliceDB(S.getState().db).library.tags.includes("WOPR"));
+  const tags = Storage.toFile(Storage.sliceDB(S.getState().db)).tags;
+  assert.ok(tags.some((tag) => tag.name === "WOPR" && !tag.saved));
 });
 
 test("crea, modifica y elimina tareas repetidas", () => {
@@ -228,7 +236,7 @@ test("crea, modifica y elimina tareas repetidas", () => {
   assert.equal(S.getRecurring().find((t) => t.id === item.id).end, "16:00");
   assert.equal(S.saveRecurring({ ...item, end: "14:00" }, item.id), null);
 
-  const copy = Storage.parseImport(JSON.stringify(S.getState().db));
+  const copy = Storage.parseImport(asFile(S.getState().db));
   assert.equal(copy.recurring.length, 2);
   for (const { id } of S.getRecurring()) S.removeRecurring(id);
   // Eliminadas todas, la daily del registro no vuelve a proponerse sola.
@@ -241,7 +249,7 @@ test("al importar compara y respeta lo elegido", () => {
     meeting("11:00", "12:00", { description: "Viejo", tags: ["A"] }),
     meeting("14:00", "15:00", { description: "Otro", tags: ["A"] }),
   ]);
-  const load = () => Storage.parseImport(JSON.stringify(file));
+  const load = () => Storage.parseImport(asFile(file));
   const file = JSON.parse(JSON.stringify(S.getState().db));
   const at = (start, list = file.entries) => list.find((e) => e.start === start);
   Object.assign(at("09:00"), { tags: ["B", "A"], updatedAt: "2099-01-01T00:00:00.000Z" });
@@ -278,3 +286,189 @@ test("ordena las etiquetas por uso y recuerda su último día", () => {
   assert.equal(S.tagOptions(true).length, 2);
   assert.ok(U.isTicket("SCRUM-260") && !U.isTicket("Atlas re-design"));
 });
+
+test("quita repetidos sin importar mayúsculas ni espacios", () => {
+  assert.deepEqual(U.uniqueNames([" Jira", "jira", "", "Backend", "JIRA "]), ["Jira", "Backend"]);
+  assert.deepEqual(U.uniqueNames(["a", "b", "c"], { max: 2, skip: ["A"] }), ["b", "c"]);
+  assert.deepEqual(U.splitList("Jira, , Backend "), ["Jira", "Backend"]);
+});
+
+test("renombrar una etiqueta llega a todo y no deja duplicados", () => {
+  S.saveItems([work({ tags: ["Jira", "Backend"] }), meeting("09:00", "10:00", { tags: ["jira"] })]);
+  S.saveRecurring({ name: "Daily", start: "08:00", end: "08:15", generalTheme: "PayComp", tags: ["Jira"] });
+  S.startTimer({ generalTheme: "PayComp", tags: ["Jira", "Backend"] });
+  const db = S.getState().db;
+
+  const result = L.rename(db, "tags", "jira", "Backend");
+  assert.deepEqual(result, { renamed: false, exists: true, name: "Backend" });
+
+  assert.equal(S.renameTheme("tags", "jira", "JIRA").renamed, true);
+  const tagsOf = (list) => list.map((record) => record.tags.join(","));
+  assert.ok(tagsOf(db.entries).every((tags) => !/jira/.test(tags)));
+  assert.deepEqual(tagsOf(db.blocks), ["JIRA,Backend"]);
+  assert.deepEqual(tagsOf(db.recurring), ["JIRA"]);
+  assert.deepEqual(db.activeTimer.tags, ["JIRA", "Backend"]);
+});
+
+/* ---------- Formato 3: temas y etiquetas por id ---------- */
+
+const view = (db) => ({
+  entries: db.entries.map((e) => [e.id, e.date, e.start, e.durationSec, e.generalTheme, e.specificTheme, e.description, e.tags.join("|"), e.blockId || ""]).sort(),
+  blocks: db.blocks.map((b) => [b.id, b.date, b.start, b.end, b.lunch, b.generalTheme, b.tags.join("|")]).sort(),
+  recurring: db.recurring && db.recurring.map((r) => [r.id, r.name, r.generalTheme, r.tags.join("|")]),
+  library: L.library(db),
+});
+const total = (db) => db.entries.reduce((sum, e) => sum + e.durationSec, 0);
+
+test("migra los archivos viejos sin perder nada y el formato nuevo ida y vuelta da lo mismo", () => {
+  const dir = path.join(__dirname, "..", "data");
+  const files = fs.readdirSync(dir).filter((name) => name.endsWith(".json") && !name.includes("backup"));
+  assert.ok(files.length);
+
+  for (const name of files) {
+    const raw = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
+    const db = Storage.normalizeDB(raw);
+    const file = Storage.toFile(db);
+    assert.equal(file.version, 3, name);
+    assert.equal(file.library, undefined);
+
+    // Mismas entradas, horas y temas (sin importar mayúsculas) que en el archivo viejo.
+    const fixed = (raw.entries || []).filter((e) => !e.blockId);
+    assert.equal(db.entries.filter(C.isFixed).length, fixed.length, name);
+    for (const old of fixed) {
+      const now = db.entries.find((e) => e.id === old.id);
+      assert.ok(now, `${name}: falta ${old.id}`);
+      assert.equal(U.textKey(now.generalTheme), U.textKey(old.generalTheme));
+      assert.equal(U.textKey(now.specificTheme), U.textKey(old.specificTheme));
+      assert.equal(now.durationSec, Storage.normalizeEntry(old).durationSec);
+    }
+    for (const type of L.TYPES) {
+      const saved = new Set(L.savedNames(db, type).map(U.textKey));
+      for (const old of (raw.library || {})[type] || []) assert.ok(saved.has(U.textKey(old)), `${name}: ${old}`);
+    }
+
+    // Cada tema o etiqueta está una sola vez y los registros apuntan a ids que existen.
+    const ids = new Set(file.themes.map((t) => t.id).concat(file.tags.map((t) => t.id)));
+    for (const record of file.records) {
+      for (const id of [record.generalId, record.specificId, ...record.tagIds]) assert.ok(id === null || ids.has(id));
+    }
+
+    const again = Storage.normalizeDB(JSON.parse(JSON.stringify(file)));
+    assert.deepEqual(view(again), view(db), name);
+    assert.equal(total(again), total(db));
+    assert.deepEqual(Storage.toFile(again), file);
+  }
+});
+
+test("las entradas del temporizador conservan los segundos y las que pasan de medianoche", () => {
+  const db = Storage.normalizeDB({
+    entries: [
+      { id: "a", date: DAY, start: "10:00", durationSec: 125, generalTheme: "X" },
+      { id: "b", date: DAY, start: "23:30", durationSec: 3600, generalTheme: "X" },
+    ],
+  });
+  const file = Storage.toFile(db);
+  assert.deepEqual(file.records.map((r) => r.end), ["10:02:05", "00:30"]);
+  assert.deepEqual(Storage.normalizeDB(file).entries.map((e) => e.durationSec).sort(), [125, 3600]);
+});
+
+test("PayComp y paycomp quedan como un solo tema, con la forma de la biblioteca", () => {
+  const db = Storage.normalizeDB({
+    library: { general: ["PayComp"] },
+    entries: [meeting("09:00", "10:00", { generalTheme: "paycomp " }), meeting("11:00", "12:00", { generalTheme: "Otro" })],
+  });
+  assert.deepEqual(db.registry.general.map((t) => [t.name, t.saved]), [["PayComp", true], ["Otro", false]]);
+  assert.ok(db.entries.every((e) => e.generalTheme !== "paycomp "));
+
+  // Lo que no está guardado ni se usa desaparece solo.
+  db.entries = db.entries.filter((e) => e.generalTheme !== "Otro");
+  Registry.sync(db);
+  assert.deepEqual(db.registry.general.map((t) => t.name), ["PayComp"]);
+});
+
+// Otro PC: una copia de la base a través del archivo.
+const otherPC = (db) => Storage.parseImport(asFile(db));
+const later = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+test("dos PCs: renombrar en uno llega al otro sin conflictos", async () => {
+  S.saveItems([meeting("09:00", "10:00", { generalTheme: "Atlas", tags: ["Jira"] })]);
+  S.addTheme("general", "Atlas");
+  const pc2 = otherPC(S.getState().db);
+
+  await later();
+  L.rename(pc2, "general", "Atlas", "Atlas v2");
+  L.rename(pc2, "tags", "Jira", "JIRA");
+  const comparison = S.compareImport(otherPC(pc2));
+  assert.deepEqual([comparison.conflicts.length, comparison.added.length], [0, 0]);
+
+  const result = S.importDB(otherPC(pc2));
+  assert.equal(result.themesRenamed, 2);
+  const { db } = S.getState();
+  assert.deepEqual(L.library(db).general, ["Atlas v2"]);
+  assert.equal(db.entries[0].generalTheme, "Atlas v2");
+  assert.deepEqual(db.entries[0].tags, ["JIRA"]);
+  assert.equal(db.registry.general.length, 1);
+});
+
+test("dos PCs: el mismo tema creado en los dos queda uno con el mismo id", () => {
+  S.saveItems([meeting("09:00", "10:00", { generalTheme: "Atlas" })]);
+  const pc2 = Storage.normalizeDB({ entries: [meeting("11:00", "12:00", { generalTheme: "atlas" })] });
+  const ids = [S.getState().db.registry.general[0].id, pc2.registry.general[0].id].sort();
+
+  S.importDB(otherPC(pc2));
+  const { db } = S.getState();
+  assert.deepEqual(db.registry.general.map((t) => [t.id, t.name]), [[ids[0], "Atlas"]]);
+  assert.ok(db.entries.every((e) => e.generalTheme === "Atlas"));
+
+  // Y al devolverlo al otro PC, también queda con ese id.
+  const back = Imp.apply(pc2, otherPC(db));
+  assert.equal(back.themesRenamed, 0);
+  assert.deepEqual(pc2.registry.general.map((t) => t.id), [ids[0]]);
+});
+
+test("dos PCs: renombrado distinto en cada uno, gana el más reciente", async () => {
+  S.saveItems([meeting("09:00", "10:00", { generalTheme: "Atlas" })]);
+  S.addTheme("general", "Atlas");
+  const pc2 = otherPC(S.getState().db);
+
+  S.renameTheme("general", "Atlas", "Atlas PC1");
+  await later();
+  L.rename(pc2, "general", "Atlas", "Atlas PC2");
+
+  S.importDB(otherPC(pc2));
+  assert.deepEqual(L.library(S.getState().db).general, ["Atlas PC2"]);
+
+  // Al revés, el archivo viejo no deshace el cambio más nuevo.
+  const pc3 = otherPC(S.getState().db);
+  Imp.apply(pc3, otherPC(pc2));
+  assert.deepEqual(L.library(pc3).general, ["Atlas PC2"]);
+});
+
+test("dos PCs: quitar de la biblioteca en uno se respeta en el otro", async () => {
+  S.saveItems([meeting("09:00", "10:00", { generalTheme: "Atlas" })]);
+  S.addThemes("general", ["Atlas", "Viejo"]);
+  const pc2 = otherPC(S.getState().db);
+
+  await later();
+  L.remove(pc2, "general", "Atlas");
+  L.remove(pc2, "general", "Viejo");
+  S.importDB(otherPC(pc2));
+  const { db } = S.getState();
+  assert.deepEqual(L.library(db).general, []);
+  // Atlas se sigue usando. Viejo ya no sale en las sugerencias, pero queda
+  // marcado como quitado para que un tercer PC también se entere.
+  assert.deepEqual(L.names(db).general, ["Atlas"]);
+  assert.ok(db.registry.general.find((t) => t.name === "Viejo").removed);
+
+  // Volver a guardarlo lo recupera con el mismo id.
+  const id = db.registry.general.find((t) => t.name === "Viejo").id;
+  S.addTheme("general", "viejo");
+  assert.equal(S.getState().db.registry.general.find((t) => t.id === id).saved, true);
+});
+
+test("la meta diaria viaja en la base", () => {
+  assert.ok(S.setDailyGoal(7.5));
+  assert.equal(Storage.toFile(S.getState().db).settings.goalHours, 7.5);
+  assert.equal(Storage.normalizeDB(Storage.toFile(S.getState().db)).settings.goalHours, 7.5);
+});
+
