@@ -54,6 +54,46 @@ Al importar y al exportar eliges el periodo: todo, hoy, 7 o 30 días, un día o 
 
 El JSON incluye siempre tu biblioteca completa y las etiquetas en uso. Las etiquetas nuevas se guardan solas en la biblioteca al registrar o importar.
 
+### Usar Tempo en dos PCs
+
+Exporta el JSON en un PC e impórtalo en el otro. Cada tema y etiqueta tiene un id que no cambia, así que:
+
+- Si renombras un tema en un PC, al importar se renombra también en el otro (gana el cambio más reciente), sin conflictos en los registros.
+- Si el mismo tema se creó en los dos PCs, queda uno solo con el mismo id en ambos.
+- Si quitas algo de la biblioteca en un PC, el otro también lo quita al importar.
+- `PayComp` y `paycomp` son el mismo tema: se escribe como está en la biblioteca.
+
+## Formato del archivo (versión 3)
+
+Cada tema y etiqueta se guarda una vez; los registros apuntan a su `id`.
+
+```jsonc
+{
+  "version": 3,
+  "settings": { "goalHours": 8 },               // meta diaria
+  "themes": [                                    // temas generales y específicos
+    { "id": "…", "type": "general", "name": "PayComp", "saved": true, "updatedAt": "…" }
+  ],
+  "tags": [ { "id": "…", "name": "Jira", "saved": true, "updatedAt": "…" } ],
+  "records": [
+    // entrada: fin menor que el inicio = termina al día siguiente; puede llevar segundos (temporizador)
+    { "id": "…", "kind": "entry", "date": "2026-12-14", "start": "09:00", "end": "10:00",
+      "generalId": "…", "specificId": null, "description": "…", "tagIds": ["…"],
+      "createdAt": "…", "updatedAt": "…" },
+    // bloque ajustable: las partes no se guardan, se calculan al abrir
+    { "id": "…", "kind": "block", "date": "2026-12-14", "start": "08:00", "end": "17:00", "lunch": "auto", … }
+  ],
+  "recurring": [ { "id": "…", "name": "Daily PayComp", "start": "09:30", "end": "09:40", "generalId": "…", … } ],
+  "activeTimer": null,
+  "createdAt": "…",
+  "updatedAt": "…"
+}
+```
+
+- `saved`: está en la biblioteca. Lo que no está guardado ni se usa desaparece solo. Lo que se quita de la biblioteca queda con `"removed": true` para que el otro PC se entere.
+- Los archivos viejos (versión 1 y 2, con `entries`, `blocks` y `library`) se convierten solos al abrir o importar. La primera vez que se guarda en versión 3, el servidor deja una copia del archivo viejo en `tempo.v2-backup.json`, junto a `tempo.json`.
+- Una versión de Tempo anterior a esta no sabe leer el formato 3.
+
 ## Registrar rápido
 
 ### Horas
@@ -124,7 +164,8 @@ tempo-app/
         │   ├── schedule.js    # horas AM/PM, bloques ajustables y cruces
         │   └── paste.js       # leer registros pegados como texto
         ├── data/              # la base: reglas, carga y guardado
-        │   ├── storage.js     # formato de la base, normalizar, leer y guardar
+        │   ├── registry.js    # temas y etiquetas con id (una sola vez cada uno)
+        │   ├── storage.js     # formato del archivo, migración, leer y guardar
         │   ├── export.js      # JSON, CSV y Excel
         │   ├── queries.js     # filtros, grupos por día y totales
         │   ├── library.js     # biblioteca de temas y etiquetas

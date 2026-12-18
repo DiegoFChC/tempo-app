@@ -28,12 +28,13 @@ function nowISO() {
 
 function emptyDB() {
   return {
-    version: 2,
-    entries: [],
-    blocks: [],
+    version: 3,
+    settings: { goalHours: null },
+    themes: [],
+    tags: [],
+    records: [],
     recurring: null,
     activeTimer: null,
-    library: { general: [], specific: [], tags: [] },
     createdAt: nowISO(),
     updatedAt: nowISO(),
   };
@@ -43,31 +44,62 @@ function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function list(value) {
+  return Array.isArray(value) ? value.filter(isObject) : [];
+}
+
+function isV3(raw) {
+  return Number(raw.version) >= 3 || Array.isArray(raw.themes) || isObject(raw.settings);
+}
+
+// Solo revisa la forma; la app hace la normalización detallada.
+// Un archivo viejo (versión 1 o 2) se entrega tal cual: la app lo migra.
 function normalizeDB(raw) {
   const base = emptyDB();
   if (!isObject(raw)) return base;
 
-  const db = {
-    version: 2,
-    entries: Array.isArray(raw.entries) ? raw.entries : [],
-    blocks: Array.isArray(raw.blocks) ? raw.blocks.filter(isObject) : [],
+  const common = {
     recurring: Array.isArray(raw.recurring) ? raw.recurring.filter(isObject) : null,
     activeTimer: isObject(raw.activeTimer) ? raw.activeTimer : null,
-    library: isObject(raw.library) ? raw.library : { general: [], specific: [], tags: [] },
     createdAt: typeof raw.createdAt === "string" ? raw.createdAt : base.createdAt,
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : base.updatedAt,
   };
 
-  if (!Array.isArray(db.library.general)) db.library.general = [];
-  if (!Array.isArray(db.library.specific)) db.library.specific = [];
-  if (!Array.isArray(db.library.tags)) db.library.tags = [];
+  if (isV3(raw)) {
+    return {
+      version: 3,
+      settings: isObject(raw.settings) ? raw.settings : { goalHours: null },
+      themes: list(raw.themes),
+      tags: list(raw.tags),
+      records: list(raw.records),
+      ...common,
+    };
+  }
 
-  // Keep entries/timer as-is structurally; frontend owns detailed normalization.
-  // But ensure basic types to avoid broken files.
-  db.entries = db.entries.filter(isObject);
-  if (db.activeTimer && !isObject(db.activeTimer)) db.activeTimer = null;
+  const library = isObject(raw.library) ? raw.library : {};
+  return {
+    version: Number(raw.version) || 1,
+    entries: list(raw.entries),
+    blocks: list(raw.blocks),
+    library: {
+      general: Array.isArray(library.general) ? library.general : [],
+      specific: Array.isArray(library.specific) ? library.specific : [],
+      tags: Array.isArray(library.tags) ? library.tags : [],
+    },
+    ...common,
+  };
+}
 
-  return db;
+// La primera vez que se guarda en versión 3 sobre un archivo viejo, se deja
+// una copia del viejo al lado (tempo.v2-backup.json), por si acaso.
+async function backupLegacy(db) {
+  if (db.version < 3) return;
+  const backup = path.join(path.dirname(DATA_PATH), "tempo.v2-backup.json");
+  try {
+    const current = JSON.parse(await fsp.readFile(DATA_PATH, "utf8"));
+    if (!isObject(current) || isV3(current)) return;
+    await fsp.access(backup, fs.constants.F_OK).catch(() => fsp.copyFile(DATA_PATH, backup));
+  } catch {}
 }
 
 async function ensureDataFile() {
@@ -198,6 +230,7 @@ const server = http.createServer(async (req, res) => {
       const db = normalizeDB(parsed);
       if (!db.updatedAt) db.updatedAt = nowISO();
       await ensureDataFile();
+      await backupLegacy(db);
       await atomicWrite(DATA_PATH, JSON.stringify(db, null, 2));
       return sendJSON(res, 200, { ok: true, updatedAt: db.updatedAt });
     }

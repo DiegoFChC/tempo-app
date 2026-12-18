@@ -17,8 +17,11 @@
   const Rec = App.Records;
   const Rep = App.Recurring;
   const Imp = App.Importer;
+  const Registry = App.Registry;
 
   const GROUP_PREF_KEY = "tempo.groupSameDay";
+  // Antes la meta vivía en el navegador; ahora va en la base y se toma de
+  // ahí. Si la base no la tiene, se usa la del navegador (o 8).
   const GOAL_PREF_KEY = "tempo.goalHours";
 
   function loadGoalPref() {
@@ -64,6 +67,14 @@
     state.storageAvailable = Store.isAvailable();
     loaded = state.storageAvailable;
     state.lastSavedAt = state.db.updatedAt ? new Date(state.db.updatedAt) : null;
+    readGoal();
+  }
+
+  // La meta de la base; si no tiene, la del navegador queda en la base.
+  function readGoal() {
+    if (!state.db.settings) state.db.settings = { goalHours: null };
+    if (!state.db.settings.goalHours) state.db.settings.goalHours = loadGoalPref();
+    state.goalHours = state.db.settings.goalHours;
   }
 
   async function reload() {
@@ -83,6 +94,7 @@
     loaded = true;
     state.db = db;
     state.lastSavedAt = state.db.updatedAt ? new Date(state.db.updatedAt) : null;
+    readGoal();
     emit();
   }
 
@@ -100,6 +112,7 @@
   async function commit() {
     state.db.updatedAt = new Date().toISOString();
     state.db.entries = C.rebuild(state.db.entries, state.db.blocks);
+    Registry.sync(state.db);
     const thisSave = ++saveSeq;
     const snapshot = JSON.parse(JSON.stringify(state.db));
     emit();
@@ -160,13 +173,10 @@
   function setDailyGoal(hours) {
     const value = Number(hours);
     if (!Number.isFinite(value) || value <= 0 || value > 24) return false;
+    if (value === state.goalHours) return true;
     state.goalHours = value;
-    try {
-      localStorage.setItem(GOAL_PREF_KEY, String(value));
-    } catch {
-      // Sin localStorage, la meta dura lo que la sesión.
-    }
-    emit();
+    state.db.settings = { ...state.db.settings, goalHours: value };
+    commit();
     return true;
   }
 
@@ -335,7 +345,7 @@
   }
 
   function getLibrary() {
-    return state.db.library;
+    return L.library(state.db);
   }
 
   function addTheme(type, name) {

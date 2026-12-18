@@ -292,10 +292,8 @@
     try {
       const text = await file.text();
       let incoming = App.Storage.parseImport(text);
-      const incomingThemes =
-        incoming.library.general.length +
-        incoming.library.specific.length +
-        (incoming.library.tags || []).length;
+      const library = App.Library.library(incoming);
+      const incomingThemes = library.general.length + library.specific.length + library.tags.length;
 
       let proceed = true;
 
@@ -333,6 +331,9 @@
 
       if (result.themesAdded) {
         message += `, ${U.pluralize(result.themesAdded, "elemento añadido", "elementos añadidos")}`;
+      }
+      if (result.themesRenamed) {
+        message += `, ${U.pluralize(result.themesRenamed, "nombre actualizado", "nombres actualizados")}`;
       }
 
       UI.toast(message, "success", 5000);

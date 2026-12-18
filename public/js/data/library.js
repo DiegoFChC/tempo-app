@@ -11,17 +11,41 @@
   const U = App.Utils;
   const Store = App.Storage;
 
-  const TYPES = ["general", "specific", "tags"];
-  const FIELDS = { general: "generalTheme", specific: "specificTheme" };
+  const R = App.Registry;
+  const TYPES = R.TYPES;
   const key = U.textKey;
   const collator = new Intl.Collator("es");
+  const clean = R.clean;
+  const namesOf = R.namesOf;
 
-  function clean(name) {
-    return String(name || "").trim().slice(0, 80);
+  function nowISO() {
+    return new Date().toISOString();
   }
 
-  function namesOf(record, type) {
-    return type === "tags" ? (Array.isArray(record.tags) ? record.tags : []) : [record[FIELDS[type]]];
+  // Nombres guardados en la biblioteca, por tipo.
+  function savedNames(db, type) {
+    return R.saved(db, type).map((item) => item.name);
+  }
+
+  function library(db) {
+    return { general: savedNames(db, "general"), specific: savedNames(db, "specific"), tags: savedNames(db, "tags") };
+  }
+
+  function savedCount(db, type) {
+    return R.saved(db, type).length;
+  }
+
+  // Lo pone en la biblioteca, creándolo si hace falta. Devuelve el resultado de add.
+  function keep(db, type, name) {
+    const found = R.find(db, type, name);
+    if (found && found.saved) return { added: false, name: found.name, exists: true };
+    if (savedCount(db, type) >= Store.MAX_THEMES) return { added: false, name, limited: true };
+
+    const item = found || R.ensure(db, type, name);
+    item.saved = true;
+    delete item.removed;
+    item.updatedAt = nowISO();
+    return { added: true, name: item.name };
   }
 
   // Cuántas entradas usan cada nombre.
@@ -48,7 +72,7 @@
   // Lo guardado en la biblioteca, lo más usado primero.
   function sorted(db, type, usageByType = usageAll(db)) {
     const counts = new Map(usageByType[type].map((item) => [key(item.name), item.count]));
-    return (db.library[type] || [])
+    return savedNames(db, type)
       .map((name) => ({ name, count: counts.get(key(name)) || 0 }))
       .sort((a, b) => b.count - a.count || collator.compare(a.name, b.name));
   }
@@ -57,7 +81,7 @@
   function names(db) {
     const sources = db.activeTimer ? db.entries.concat(db.activeTimer) : db.entries;
     const list = (type) =>
-      U.uniqueNames((db.library[type] || []).concat(sources.flatMap((record) => namesOf(record, type))), {
+      U.uniqueNames(savedNames(db, type).concat(sources.flatMap((record) => namesOf(record, type))), {
         clean,
       }).sort(collator.compare);
 
@@ -76,68 +100,47 @@
       }
     }
 
-    return (all ? names(db).tags : db.library.tags)
+    return (all ? names(db).tags : savedNames(db, "tags"))
       .map((name) => ({ name, count: 0, last: "", ...seen.get(key(name)) }))
       .sort((a, b) => b.count - a.count || collator.compare(a.name, b.name));
   }
 
   function has(db, type, name) {
-    return TYPES.includes(type) && db.library[type].some((item) => key(item) === key(name));
+    if (!TYPES.includes(type)) return false;
+    const item = R.find(db, type, name);
+    return Boolean(item && item.saved);
   }
 
   function add(db, type, rawName) {
     if (!TYPES.includes(type)) return { added: false };
-
     const name = clean(rawName);
     if (!name) return { added: false };
-
-    const library = db.library[type];
-    if (library.some((item) => key(item) === key(name))) return { added: false, name, exists: true };
-    if (library.length >= Store.MAX_THEMES) return { added: false, name, limited: true };
-
-    library.push(name);
-    return { added: true, name };
+    return keep(db, type, name);
   }
 
   function addMany(db, type, list) {
-    if (!TYPES.includes(type)) return { added: 0, skipped: 0, limited: 0 };
-
-    const library = db.library[type];
-    const seen = new Set(library.map(key));
     const result = { added: 0, skipped: 0, limited: 0 };
+    if (!TYPES.includes(type)) return result;
 
     for (const raw of Array.isArray(list) ? list : []) {
       const name = clean(raw);
       if (!name) continue;
-
-      if (seen.has(key(name))) {
-        result.skipped += 1;
-      } else if (library.length >= Store.MAX_THEMES) {
-        result.limited += 1;
-      } else {
-        seen.add(key(name));
-        library.push(name);
-        result.added += 1;
-      }
+      const one = keep(db, type, name);
+      if (one.added) result.added += 1;
+      else if (one.exists) result.skipped += 1;
+      else result.limited += 1;
     }
 
     return result;
   }
 
-  // Agrega a la biblioteca nombres que no tenga, sin pasar del límite. Devuelve cuántos.
-  function merge(db, type, list) {
-    const library = db.library[type];
-    const fresh = U.uniqueNames(list, { clean, skip: library, max: Store.MAX_THEMES - library.length });
-    library.push(...fresh);
-    return fresh.length;
-  }
-
-  // Las etiquetas nuevas de un registro se guardan solas en la biblioteca.
+  // Las etiquetas de un registro se guardan solas en la biblioteca. Devuelve cuántas.
   function keepTags(db, records) {
-    return merge(db, "tags", records.flatMap((record) => record.tags || []));
+    const names = U.uniqueNames(records.flatMap((record) => record.tags || []), { clean });
+    return names.filter((name) => keep(db, "tags", name).added).length;
   }
 
-  // Renombra en la biblioteca y en todo lo que usa el nombre.
+  // Renombra: el elemento conserva su id y todo lo que lo usa cambia de nombre.
   function rename(db, type, oldName, newName) {
     if (!TYPES.includes(type)) return { renamed: false };
 
@@ -145,72 +148,69 @@
     const to = clean(newName);
     if (!from || !to) return { renamed: false, invalid: true };
 
-    const library = db.library[type];
-    const index = library.findIndex((item) => key(item) === key(from));
-    if (index === -1) return { renamed: false, missing: true };
-    if (library.some((item, i) => i !== index && key(item) === key(to))) {
-      return { renamed: false, exists: true, name: to };
+    const item = R.find(db, type, from);
+    if (!item || !item.saved) return { renamed: false, missing: true };
+
+    const other = R.find(db, type, to);
+    if (other && other !== item) {
+      if (other.saved) return { renamed: false, exists: true, name: to };
+      // Un nombre usado pero no guardado se une a este.
+      db.registry[type] = db.registry[type].filter((entry) => entry !== other);
     }
-    if (library[index] === to) return { renamed: false, unchanged: true, name: to };
+    if (item.name === to) return { renamed: false, unchanged: true, name: to };
 
-    library[index] = to;
+    const keys = new Set([key(item.name), key(to)]);
+    item.name = to;
+    item.updatedAt = nowISO();
 
-    // Cambia el nombre en un registro y dice si cambió.
-    const swap = (record) => {
-      if (type !== "tags") {
-        if (key(record[FIELDS[type]]) !== key(from)) return false;
-        record[FIELDS[type]] = to;
-        return true;
-      }
-      if (!Array.isArray(record.tags) || !record.tags.some((tag) => key(tag) === key(from))) return false;
-      record.tags = U.uniqueNames(
-        record.tags.map((tag) => (key(tag) === key(from) ? to : tag)),
-        { clean }
-      );
-      return true;
-    };
-
+    const map = (name) => (keys.has(key(name)) ? to : name);
     let entriesUpdated = 0;
-    for (const record of db.entries.concat(db.blocks, db.recurring || [])) {
-      if (!swap(record)) continue;
-      record.updatedAt = new Date().toISOString();
+    for (const record of R.holders(db)) {
+      if (!R.mapNames(record, type, map) || record === db.activeTimer) continue;
+      record.updatedAt = nowISO();
       // Solo cuentan las entradas, no los bloques ni las tareas repetidas.
       if (record.date && !record.lunch) entriesUpdated += 1;
     }
-    if (db.activeTimer) swap(db.activeTimer);
 
     return { renamed: true, name: to, entriesUpdated };
   }
 
+  // Sale de la biblioteca. Queda marcado para que el otro PC también lo quite.
   function remove(db, type, name) {
     if (!TYPES.includes(type)) return false;
-
-    const library = db.library[type];
-    const index = library.findIndex((item) => key(item) === key(name));
-    if (index === -1) return false;
-
-    library.splice(index, 1);
+    const item = R.find(db, type, name);
+    if (!item || !item.saved) return false;
+    item.saved = false;
+    item.removed = true;
+    item.updatedAt = nowISO();
     return true;
   }
 
   function clear(db) {
-    const { general, specific, tags } = db.library;
-    if (!general.length && !specific.length && !(tags || []).length) return false;
-    db.library = { general: [], specific: [], tags: [] };
-    return true;
+    let changed = false;
+    for (const type of TYPES) {
+      for (const item of R.saved(db, type)) {
+        item.saved = false;
+        item.removed = true;
+        item.updatedAt = nowISO();
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   // Nombres usados en el registro que no están en la biblioteca.
   function unsaved(db, type) {
     if (!TYPES.includes(type)) return [];
-    const saved = new Set(db.library[type].map(key));
     return usage(db, type)
-      .filter((item) => !saved.has(key(item.name)))
+      .filter((item) => !has(db, type, item.name))
       .map((item) => item.name);
   }
 
   App.Library = {
     TYPES,
+    library,
+    savedNames,
     usageAll,
     sorted,
     names,
@@ -218,7 +218,6 @@
     has,
     add,
     addMany,
-    merge,
     keepTags,
     rename,
     remove,

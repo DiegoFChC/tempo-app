@@ -10,6 +10,7 @@
   const C = App.Schedule;
   const Store = App.Storage;
   const L = App.Library;
+  const R = App.Registry;
 
   // Entradas fijas y bloques comparten ids: convertir uno en otro conserva el suyo.
   function records(db) {
@@ -37,8 +38,108 @@
     return keys(a) === keys(b);
   }
 
+  function newer(a, b) {
+    return Date.parse(a.updatedAt) > Date.parse(b.updatedAt);
+  }
+
+  // Une el registro de temas y etiquetas del archivo con el propio. Cambia los
+  // dos lados: después, el mismo tema se escribe igual en ambos.
+  // - Mismo id (ya se habían sincronizado): gana el cambio más reciente,
+  //   también si se renombró.
+  // - Mismo nombre con otro id (se creó en los dos): queda uno, con el id menor
+  //   para que los dos PCs terminen con el mismo.
+  // - Si no está, se agrega.
+  function reconcile(db, incoming) {
+    const stats = { added: 0, renamed: 0 };
+
+    for (const type of R.TYPES) {
+      const local = db.registry[type];
+      const localRenames = new Map();
+      const incomingNames = new Map();
+
+      for (const remote of incoming.registry[type]) {
+        let item = local.find((candidate) => candidate.id === remote.id);
+
+        if (item) {
+          if (newer(remote, item)) {
+            if (item.name !== remote.name) {
+              // Otro elemento propio con ese nombre se une a este.
+              const twin = R.find(db, type, remote.name);
+              if (twin && twin !== item) {
+                item.saved = item.saved || twin.saved;
+                local.splice(local.indexOf(twin), 1);
+              }
+              localRenames.set(U.textKey(item.name), remote.name);
+              item.name = remote.name;
+              stats.renamed += 1;
+            }
+            if (remote.saved && !item.saved) stats.added += 1;
+            item.saved = remote.saved;
+            if (remote.removed) item.removed = true;
+            else delete item.removed;
+            item.updatedAt = remote.updatedAt;
+          }
+        } else {
+          item = R.find(db, type, remote.name);
+          if (item) {
+            if (remote.saved && !item.saved) stats.added += 1;
+            if (newer(remote, item) && remote.removed && !remote.saved) {
+              item.saved = false;
+              item.removed = true;
+            } else if (remote.saved) {
+              item.saved = true;
+              delete item.removed;
+            }
+            if (remote.id < item.id) item.id = remote.id;
+            if (newer(remote, item)) item.updatedAt = remote.updatedAt;
+          } else {
+            item = { ...remote };
+            local.push(item);
+            if (item.saved) stats.added += 1;
+          }
+        }
+
+        incomingNames.set(U.textKey(remote.name), item.name);
+      }
+
+      if (localRenames.size) {
+        for (const record of R.holders(db)) {
+          R.mapNames(record, type, (name) => localRenames.get(U.textKey(name)) || name);
+        }
+      }
+      for (const record of R.holders(incoming)) {
+        R.mapNames(record, type, (name) => incomingNames.get(U.textKey(name)) || name);
+      }
+    }
+
+    // Lo guardado no pasa del límite: lo que sobra queda como usado.
+    for (const type of R.TYPES) {
+      const extra = R.saved(db, type).slice(Store.MAX_THEMES);
+      for (const item of extra) {
+        item.saved = false;
+        item.removed = true;
+      }
+      stats.added -= extra.length;
+    }
+
+    // La limpieza (sync) la hace el guardado, cuando ya están los registros.
+    return stats;
+  }
+
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
   // Cruza el archivo con lo guardado, por id o por día y hora de inicio.
+  // No cambia nada: trabaja sobre copias.
   function compare(db, incoming) {
+    const own = clone(db);
+    const theirs = clone(incoming);
+    reconcile(own, theirs);
+    return compareRecords(own, theirs);
+  }
+
+  function compareRecords(db, incoming) {
     const current = records(db);
     const byId = new Map(current.map((record) => [record.id, record]));
     const incomingIds = new Set(records(incoming).map((record) => record.id));
@@ -98,12 +199,13 @@
 
   // Combina el archivo con la base. choices: Map de id del archivo a elección;
   // sin elección gana el más reciente.
-  function apply(db, incoming, choices = new Map()) {
-    const { added, same, conflicts } = compare(db, incoming);
+  function apply(db, source, choices = new Map()) {
+    const incoming = clone(source);
+    const themes = reconcile(db, incoming);
+    const { added, same, conflicts } = compareRecords(db, incoming);
     const map = new Map(records(db).map((record) => [record.id, record]));
     const applied = added.slice();
     let updated = 0;
-    let themesAdded = 0;
 
     for (const record of added) map.set(record.id, record);
 
@@ -135,12 +237,17 @@
       db.activeTimer = incoming.activeTimer;
     }
 
-    const incomingLibrary = incoming.library || {};
-    for (const type of L.TYPES) themesAdded += L.merge(db, type, incomingLibrary[type] || []);
-    themesAdded += L.keepTags(db, applied);
+    const themesAdded = themes.added + L.keepTags(db, applied);
 
-    return { added: added.length, updated, same, total: incoming.entries.length, themesAdded };
+    return {
+      added: added.length,
+      updated,
+      same,
+      total: incoming.entries.length,
+      themesAdded,
+      themesRenamed: themes.renamed,
+    };
   }
 
-  App.Importer = { compare, resolve, apply };
+  App.Importer = { reconcile, compare, resolve, apply };
 })(window);

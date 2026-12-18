@@ -8,8 +8,9 @@
   const App = global.Tempo;
   const U = App.Utils;
   const C = App.Schedule;
+  const Registry = App.Registry;
 
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
   const MAX_DURATION = 24 * 60 * 60;
   const MAX_THEMES = 200;
   const API_URL = "/api/db";
@@ -23,11 +24,12 @@
   function emptyDB() {
     return {
       version: DB_VERSION,
+      settings: { goalHours: null },
+      registry: Registry.empty(),
       entries: [],
       blocks: [],
       recurring: null, // null: aún no se configuraron tareas repetidas
       activeTimer: null,
-      library: { general: [], specific: [], tags: [] },
       createdAt: nowISO(),
       updatedAt: nowISO(),
     };
@@ -178,51 +180,208 @@
     };
   }
 
-  function normalizeThemeName(value) {
-    return cleanText(value, 80);
+  function isoOr(value, fallback) {
+    return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : fallback;
   }
 
-  function normalizeThemeList(raw) {
-    return Array.isArray(raw) ? U.uniqueNames(raw, { clean: normalizeThemeName, max: MAX_THEMES }) : [];
+  function sortEntries(entries) {
+    return entries.sort((a, b) => {
+      const byDate = b.date.localeCompare(a.date);
+      if (byDate) return byDate;
+      const byStart = b.start.localeCompare(a.start);
+      if (byStart) return byStart;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+  }
+
+  function normalizeGoal(value) {
+    const goal = Number(value);
+    return Number.isFinite(goal) && goal > 0 && goal <= 24 ? goal : null;
+  }
+
+  // Arma la base en memoria con registros que ya traen nombres y la deja al día.
+  function build(raw, base, registry, records) {
+    const blocks = records.blocks.map((block) => normalizeBlock(block, base.createdAt)).filter(Boolean);
+    const entries = records.entries.map((entry) => normalizeEntry(entry, base.createdAt)).filter(Boolean);
+    const settings = isObject(raw.settings) ? raw.settings : {};
+
+    const db = {
+      version: DB_VERSION,
+      settings: { goalHours: normalizeGoal(settings.goalHours) },
+      registry,
+      entries: sortEntries(C.rebuild(entries, blocks)),
+      blocks,
+      recurring: Array.isArray(records.recurring)
+        ? records.recurring.map((item) => normalizeRecurring(item, base.createdAt)).filter(Boolean)
+        : null,
+      activeTimer: normalizeActiveTimer(records.activeTimer),
+      createdAt: isoOr(raw.createdAt, base.createdAt),
+      updatedAt: isoOr(raw.updatedAt, base.updatedAt),
+    };
+
+    return Registry.sync(db);
+  }
+
+  // Versión 1 y 2: los nombres van escritos en cada registro y la biblioteca
+  // es una lista de nombres. Se migra sola al leerla.
+  function legacyToMemory(raw, base) {
+    const library = isObject(raw.library) ? raw.library : {};
+    const stamp = isoOr(raw.updatedAt, base.updatedAt);
+    const registry = Registry.empty();
+
+    for (const type of Registry.TYPES) {
+      const names = Array.isArray(library[type])
+        ? U.uniqueNames(library[type], { clean: Registry.clean, max: MAX_THEMES })
+        : [];
+      registry[type] = names.map((name) => Registry.create(name, true, stamp));
+    }
+
+    return build(raw, base, registry, {
+      entries: Array.isArray(raw.entries) ? raw.entries : [],
+      blocks: Array.isArray(raw.blocks) ? raw.blocks : [],
+      recurring: raw.recurring,
+      activeTimer: raw.activeTimer,
+    });
+  }
+
+  function readRegistryItem(raw, stamp) {
+    if (!isObject(raw) || typeof raw.id !== "string" || !raw.id) return null;
+    const name = Registry.clean(raw.name);
+    if (!name) return null;
+    const saved = raw.saved === true;
+    return {
+      id: raw.id,
+      name,
+      saved,
+      updatedAt: isoOr(raw.updatedAt, stamp),
+      ...(raw.removed === true && !saved ? { removed: true } : {}),
+    };
+  }
+
+  // Versión 3: temas y etiquetas una sola vez, los registros apuntan a su id.
+  function fileToMemory(raw, base) {
+    const stamp = isoOr(raw.updatedAt, base.updatedAt);
+    const registry = Registry.empty();
+    const names = { general: new Map(), specific: new Map(), tags: new Map() };
+
+    const add = (type, rawItem) => {
+      const item = readRegistryItem(rawItem, stamp);
+      if (!item || names[type].has(item.id)) return;
+      // Dos ids con el mismo nombre: queda uno y el otro apunta a él.
+      const twin = registry[type].find((other) => U.textKey(other.name) === U.textKey(item.name));
+      if (twin) {
+        twin.saved = twin.saved || item.saved;
+      } else {
+        if (item.saved && registry[type].filter((other) => other.saved).length >= MAX_THEMES) item.saved = false;
+        registry[type].push(item);
+      }
+      names[type].set(item.id, (twin || item).name);
+    };
+
+    for (const theme of Array.isArray(raw.themes) ? raw.themes : []) {
+      if (isObject(theme) && (theme.type === "general" || theme.type === "specific")) add(theme.type, theme);
+    }
+    for (const tag of Array.isArray(raw.tags) ? raw.tags : []) add("tags", tag);
+
+    const named = (record) => {
+      if (!isObject(record)) return null;
+      const { generalId, specificId, tagIds, ...rest } = record;
+      return {
+        ...rest,
+        generalTheme: names.general.get(generalId) || "",
+        specificTheme: names.specific.get(specificId) || "",
+        tags: (Array.isArray(tagIds) ? tagIds : []).map((id) => names.tags.get(id)).filter(Boolean),
+      };
+    };
+
+    const records = (Array.isArray(raw.records) ? raw.records : []).map(named).filter(Boolean);
+    const entries = records
+      .filter((record) => record.kind !== "block")
+      .map(({ kind, ...entry }) => ({ ...entry, durationSec: secondsBetween(entry.start, entry.end) }));
+    const blocks = records.filter((record) => record.kind === "block").map(({ kind, ...block }) => block);
+
+    return build(raw, base, registry, {
+      entries,
+      blocks,
+      recurring: Array.isArray(raw.recurring) ? raw.recurring.map(named) : null,
+      activeTimer: named(raw.activeTimer),
+    });
+  }
+
+  function isV3(raw) {
+    return isObject(raw) && (Number(raw.version) >= 3 || Array.isArray(raw.themes) || isObject(raw.settings));
   }
 
   function normalizeDB(raw) {
     const base = emptyDB();
-
     if (!isObject(raw)) return base;
+    return isV3(raw) ? fileToMemory(raw, base) : legacyToMemory(raw, base);
+  }
 
-    const blocks = (Array.isArray(raw.blocks) ? raw.blocks : [])
-      .map((block) => normalizeBlock(block, base.createdAt))
-      .filter(Boolean);
-    const entries = (Array.isArray(raw.entries) ? raw.entries : [])
-      .map((entry) => normalizeEntry(entry, base.createdAt))
-      .filter(Boolean);
-    const normalizedEntries = C.rebuild(entries, blocks)
-      .sort((a, b) => {
-        const byDate = b.date.localeCompare(a.date);
-        if (byDate) return byDate;
-        const byStart = b.start.localeCompare(a.start);
-        if (byStart) return byStart;
-        return b.createdAt.localeCompare(a.createdAt);
-      });
+  function toSeconds(value) {
+    const m = typeof value === "string" && value.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] || 0) : null;
+  }
 
-    const rawLibrary = isObject(raw.library) ? raw.library : {};
+  // Fin menor o igual al inicio: termina al día siguiente.
+  function secondsBetween(start, end) {
+    const a = toSeconds(start);
+    const b = toSeconds(end);
+    if (a === null || b === null) return NaN;
+    return b > a ? b - a : b + 86400 - a;
+  }
+
+  function endOf(start, durationSec) {
+    const total = ((toSeconds(start) || 0) + durationSec) % 86400;
+    const time = U.minutesToTime(Math.floor(total / 60));
+    return total % 60 ? `${time}:${U.pad2(total % 60)}` : time;
+  }
+
+  // La base en memoria, como se guarda en el archivo (versión 3).
+  function toFile(source) {
+    const db = Registry.sync(JSON.parse(JSON.stringify(source)));
+    const ids = {};
+    for (const type of Registry.TYPES) {
+      ids[type] = new Map(db.registry[type].map((item) => [U.textKey(item.name), item.id]));
+    }
+
+    // Cambia los nombres por ids; el resto de campos queda igual y en orden.
+    const refs = ({ generalTheme, specificTheme, description, tags, createdAt, updatedAt, ...rest }) => ({
+      ...rest,
+      generalId: ids.general.get(U.textKey(generalTheme)) || null,
+      specificId: ids.specific.get(U.textKey(specificTheme)) || null,
+      description,
+      tagIds: (tags || []).map((tag) => ids.tags.get(U.textKey(tag))).filter(Boolean),
+      ...(createdAt ? { createdAt } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
+    });
+
+    const entries = db.entries
+      .filter(C.isFixed)
+      .map(({ id, date, start, durationSec, ...entry }) =>
+        refs({ id, kind: "entry", date, start, end: endOf(start, durationSec), ...entry })
+      );
+    const blocks = db.blocks.map(({ id, ...block }) => refs({ id, kind: "block", ...block }));
+    const order = (a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start);
+    const item = (type) => ({ id, name, saved, updatedAt, removed }) => ({
+      id,
+      ...(type ? { type } : {}),
+      name,
+      saved,
+      ...(removed ? { removed } : {}),
+      updatedAt,
+    });
 
     return {
       version: DB_VERSION,
-      entries: normalizedEntries,
-      blocks,
-      recurring: Array.isArray(raw.recurring)
-        ? raw.recurring.map((item) => normalizeRecurring(item, base.createdAt)).filter(Boolean)
-        : null,
-      activeTimer: normalizeActiveTimer(raw.activeTimer),
-      library: {
-        general: normalizeThemeList(rawLibrary.general),
-        specific: normalizeThemeList(rawLibrary.specific),
-        tags: normalizeThemeList(rawLibrary.tags),
-      },
-      createdAt: typeof raw.createdAt === "string" ? raw.createdAt : base.createdAt,
-      updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : base.updatedAt,
+      settings: { goalHours: db.settings ? db.settings.goalHours : null },
+      themes: db.registry.general.map(item("general")).concat(db.registry.specific.map(item("specific"))),
+      tags: db.registry.tags.map(item()),
+      records: entries.concat(blocks).sort(order),
+      recurring: db.recurring ? db.recurring.map(refs) : null,
+      activeTimer: db.activeTimer ? refs(db.activeTimer) : null,
+      createdAt: db.createdAt,
+      updatedAt: db.updatedAt,
     };
   }
 
@@ -245,7 +404,7 @@
       const res = await fetch(API_URL, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(db),
+        body: JSON.stringify(toFile(db)),
       });
       if (!res.ok) {
         let msg = `HTTP ${res.status}`;
@@ -275,7 +434,7 @@
 
     let source = parsed;
     if (Array.isArray(parsed)) source = { entries: parsed };
-    if (isObject(parsed) && !Array.isArray(parsed.entries)) {
+    if (isObject(parsed) && !isV3(parsed) && !Array.isArray(parsed.entries)) {
       if (Array.isArray(parsed.items)) source = { ...parsed, entries: parsed.items };
       else if (Array.isArray(parsed.records)) source = { ...parsed, entries: parsed.records };
       else if (isObject(parsed.data)) source = parsed.data;
@@ -287,24 +446,16 @@
   }
 
   // Copia de la base solo con los registros entre dos fechas (incluidas).
-  // Sin fechas va todo. La biblioteca va completa, con las etiquetas en uso.
+  // Sin fechas va todo. La biblioteca va completa; lo no guardado, solo si se usa.
   function sliceDB(db, period = {}) {
     const { from, to } = period;
     const inside = (item) => (!from || item.date >= from) && (!to || item.date <= to);
-    const entries = db.entries.filter(inside);
+    const copy = JSON.parse(JSON.stringify(db));
 
-    return {
-      ...db,
-      entries,
-      blocks: db.blocks.filter(inside),
-      activeTimer: from || to ? null : db.activeTimer,
-      library: {
-        ...db.library,
-        tags: normalizeThemeList(
-          (db.library.tags || []).concat(entries.flatMap((entry) => entry.tags || []))
-        ),
-      },
-    };
+    copy.entries = copy.entries.filter(inside);
+    copy.blocks = copy.blocks.filter(inside);
+    if (from || to) copy.activeTimer = null;
+    return Registry.sync(copy);
   }
 
   App.Storage = {
@@ -319,6 +470,7 @@
     normalizeRecurring,
     normalizeTags,
     normalizeDB,
+    toFile,
     parseImport,
     sliceDB,
   };

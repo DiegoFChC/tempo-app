@@ -47,7 +47,7 @@
   }
 
   function downloadJSON(db, period) {
-    const payload = JSON.stringify(Store.sliceDB(db, period), null, 2);
+    const payload = JSON.stringify(Store.toFile(Store.sliceDB(db, period)), null, 2);
     const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
     downloadBlob(blob, `tempo-${fileLabel(period)}.json`);
   }
