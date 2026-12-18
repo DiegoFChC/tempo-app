@@ -15,7 +15,7 @@ for (const file of [
   require(`../public/js/${file}.js`);
 }
 
-const { Schedule: C, State: S, Storage, Paste, Utils: U } = window.Tempo;
+const { Schedule: C, State: S, Storage, Paste, Utils: U, Library: L } = window.Tempo;
 const DAY = "2026-12-14";
 const work = (patch) => ({
   date: DAY, start: "08:00", end: "17:00", flexible: true, lunch: "auto",
@@ -280,4 +280,27 @@ test("ordena las etiquetas por uso y recuerda su último día", () => {
   assert.equal(S.tagOptions().length, 1);
   assert.equal(S.tagOptions(true).length, 2);
   assert.ok(U.isTicket("SCRUM-260") && !U.isTicket("Atlas re-design"));
+});
+
+test("quita repetidos sin importar mayúsculas ni espacios", () => {
+  assert.deepEqual(U.uniqueNames([" Jira", "jira", "", "Backend", "JIRA "]), ["Jira", "Backend"]);
+  assert.deepEqual(U.uniqueNames(["a", "b", "c"], { max: 2, skip: ["A"] }), ["b", "c"]);
+  assert.deepEqual(U.splitList("Jira, , Backend "), ["Jira", "Backend"]);
+});
+
+test("renombrar una etiqueta llega a todo y no deja duplicados", () => {
+  S.saveItems([work({ tags: ["Jira", "Backend"] }), meeting("09:00", "10:00", { tags: ["jira"] })]);
+  S.saveRecurring({ name: "Daily", start: "08:00", end: "08:15", generalTheme: "PayComp", tags: ["Jira"] });
+  S.startTimer({ generalTheme: "PayComp", tags: ["Jira", "Backend"] });
+  const db = S.getState().db;
+
+  const result = L.rename(db, "tags", "jira", "Backend");
+  assert.deepEqual(result, { renamed: false, exists: true, name: "Backend" });
+
+  assert.equal(S.renameTheme("tags", "jira", "JIRA").renamed, true);
+  const tagsOf = (list) => list.map((record) => record.tags.join(","));
+  assert.ok(tagsOf(db.entries).every((tags) => !/jira/.test(tags)));
+  assert.deepEqual(tagsOf(db.blocks), ["JIRA,Backend"]);
+  assert.deepEqual(tagsOf(db.recurring), ["JIRA"]);
+  assert.deepEqual(db.activeTimer.tags, ["JIRA", "Backend"]);
 });

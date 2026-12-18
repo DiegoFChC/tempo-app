@@ -108,19 +108,46 @@ almuerzo 1pm
 ## Estructura
 
 ```
-clockify-clone/
+tempo-app/
 ├── Dockerfile
 ├── docker-compose.yml
-├── .dockerignore
-├── server.js              # servidor HTTP + API /api/db
+├── server.js                  # servidor HTTP + API /api/db
 ├── package.json
-├── data/                  # JSON local cuando corres sin Docker
-├── public/
-│   ├── index.html
-│   ├── css/
-│   └── js/
-└── README.md
+├── data/                      # JSON local cuando corres sin Docker (no se sube)
+├── test/                      # pruebas de la lógica (npm test)
+└── public/
+    ├── index.html
+    ├── css/
+    └── js/
+        ├── core/              # lógica pura, sin pantalla ni datos guardados
+        │   ├── utils.js       # fechas, duraciones, comparar y limpiar nombres
+        │   ├── schedule.js    # horas AM/PM, bloques ajustables y cruces
+        │   └── paste.js       # leer registros pegados como texto
+        ├── data/              # la base: reglas, carga y guardado
+        │   ├── storage.js     # formato de la base, normalizar, leer y guardar
+        │   ├── export.js      # JSON, CSV y Excel
+        │   ├── queries.js     # filtros, grupos por día y totales
+        │   ├── library.js     # biblioteca de temas y etiquetas
+        │   ├── records.js     # entradas, bloques y vista previa al guardar
+        │   ├── recurring.js   # tareas repetidas
+        │   ├── importer.js    # comparar y combinar al importar
+        │   └── state.js       # estado: guardar, recargar, deshacer, preferencias
+        ├── ui/                # pantalla: un archivo por parte
+        │   ├── ui.js          # avisos y confirmaciones
+        │   ├── render.js      # resumen, filtros, temas y registro por día
+        │   ├── form.js        # campos compartidos por registrar y editar
+        │   ├── composer.js    # formulario principal y cronómetro
+        │   ├── edit.js        # editar y eliminar
+        │   ├── paste-dialog.js
+        │   ├── recurring-dialog.js
+        │   ├── library-dialog.js
+        │   ├── data-dialogs.js  # exportar, importar y borrar
+        │   ├── tags.js        # selector de etiquetas
+        │   └── timer.js       # cronómetro en vivo
+        └── app.js             # arranque: conecta los módulos
 ```
+
+Los módulos de `data/` (salvo `state.js`) reciben la base y no guardan: `state.js` aplica sus cambios y guarda. Así la lógica se prueba sin navegador.
 
 ## Pruebas
 
