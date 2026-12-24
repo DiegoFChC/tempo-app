@@ -9,12 +9,14 @@ import { Schedule as C } from "../core/schedule.js";
 import { Utils as U } from "../core/utils.js";
 import { Importer as Imp } from "./importer.js";
 import { Library as L } from "./library.js";
+import { Merge } from "./merge.js";
 import { Queries as Q } from "./queries.js";
 import { Records as Rec } from "./records.js";
 import { Recurring as Rep } from "./recurring.js";
 import { Registry } from "./registry.js";
 import { Storage as Store } from "./storage.js";
 
+const RETRY_MS = 10000;
 const GROUP_PREF_KEY = "tempo.groupSameDay";
 // Antes la meta vivía en el navegador; ahora va en la base y se toma de
 // ahí. Si la base no la tiene, se usa la del navegador (o 8).
@@ -52,17 +54,36 @@ const state = {
 
 const subscribers = new Set();
 
-let saveSeq = 0;
-let pendingSaves = 0;
+let revision = 0; // sube con cada cambio hecho aquí
+let dirty = false; // hay cambios que el servidor aún no tiene
+let flushing = null; // guardado en curso
+let retryTimer = null;
 let loaded = false;
+let etag = ""; // versión del servidor de la que partimos
+let base = null; // esa versión, en formato de archivo
 let undoPoint = null;
+// Guardados enviados sin respuesta: pudieron llegar aunque aquí se vea un error.
+const attempts = new Map();
 
 async function init() {
-  state.storageAvailable = true;
-  state.db = await Store.load();
+  if (flushing) await flushing;
+  clearTimeout(retryTimer);
+  dirty = false;
+  const result = await Store.load();
+  loaded = result.ok;
+  adopt(result);
+  // Sin servidor, lo que se registre se combinará con lo suyo al volver.
+  if (!loaded) base = Store.toFile(state.db);
+}
+
+// Pasa a usar lo que hay en el servidor.
+function adopt({ db, etag: version }) {
+  state.db = db;
+  etag = version;
+  base = Store.toFile(db);
+  attempts.clear();
   state.storageAvailable = Store.isAvailable();
-  loaded = state.storageAvailable;
-  state.lastSavedAt = state.db.updatedAt ? new Date(state.db.updatedAt) : null;
+  state.lastSavedAt = db.updatedAt ? new Date(db.updatedAt) : null;
   readGoal();
 }
 
@@ -74,23 +95,21 @@ function readGoal() {
 }
 
 async function reload() {
-  const seq = saveSeq;
-  if (pendingSaves) return;
-  const db = await Store.load();
-  // Si se guardó algo mientras tanto, esta respuesta ya es vieja.
-  if (seq !== saveSeq) return;
+  // Con cambios sin guardar, primero se guardan: recargar los borraría.
+  if (dirty) return void (await flush(true));
 
-  state.storageAvailable = Store.isAvailable();
-  if (!state.storageAvailable) {
+  const before = revision;
+  const result = await Store.load();
+  // Si se cambió algo mientras tanto, esta respuesta ya es vieja.
+  if (before !== revision) return;
+
+  if (result.ok) {
+    loaded = true;
+    adopt(result);
+  } else {
     // Sin servidor, load() devuelve una base vacía: no debe reemplazar los datos.
-    emit();
-    return;
+    state.storageAvailable = false;
   }
-
-  loaded = true;
-  state.db = db;
-  state.lastSavedAt = state.db.updatedAt ? new Date(state.db.updatedAt) : null;
-  readGoal();
   emit();
 }
 
@@ -105,29 +124,82 @@ function emit() {
   }
 }
 
-async function commit() {
+function commit() {
   state.db.updatedAt = new Date().toISOString();
   state.db.entries = C.rebuild(state.db.entries, state.db.blocks);
   Registry.sync(state.db);
-  const thisSave = ++saveSeq;
-  const snapshot = JSON.parse(JSON.stringify(state.db));
+  revision += 1;
+  dirty = true;
   emit();
+  return flush();
+}
 
-  // Si nunca se pudo leer el servidor, guardar borraría lo que hay en él.
-  pendingSaves += 1;
-  const result = loaded ? await Store.save(snapshot) : { ok: false, reason: "not-loaded" };
-  pendingSaves -= 1;
-  if (thisSave !== saveSeq) return result;
+// Guarda lo pendiente. Va de a uno: si hay un guardado en curso, ese mismo
+// se encarga también de los cambios nuevos. quiet: sin aviso si falla.
+function flush(quiet = false) {
+  if (!flushing) {
+    clearTimeout(retryTimer);
+    flushing = savePending().then((result) => {
+      flushing = null;
+      state.storageAvailable = Store.isAvailable();
+      if (result.ok) {
+        state.lastSavedAt = new Date();
+      } else {
+        retryTimer = setTimeout(() => flush(true), RETRY_MS);
+        retryTimer.unref?.(); // en las pruebas (Node), no deja el proceso abierto
+        if (!quiet) globalThis.dispatchEvent(new CustomEvent("tempo:storage-error", { detail: result }));
+      }
+      emit();
+      return result;
+    });
+  }
+  return flushing;
+}
 
-  state.storageAvailable = Store.isAvailable();
-  if (result.ok) {
-    state.lastSavedAt = new Date();
-  } else {
-    globalThis.dispatchEvent(new CustomEvent("tempo:storage-error", { detail: result }));
+async function savePending() {
+  let result = { ok: true };
+
+  while (dirty) {
+    // Si nunca se pudo leer el servidor, guardar borraría lo que hay en él.
+    if (!loaded && !(await mergeRemote())) return { ok: false, reason: "not-loaded" };
+
+    const saving = revision;
+    const file = Store.toFile(state.db);
+    attempts.set(file.updatedAt, file);
+    result = await Store.save(file, etag);
+
+    if (result.ok) {
+      etag = result.etag;
+      base = file;
+      attempts.clear();
+      if (saving === revision) dirty = false;
+    } else if (result.reason !== "conflict" || !(await mergeRemote())) {
+      return result;
+    }
   }
 
-  emit();
   return result;
+}
+
+// Trae lo del servidor y le suma los cambios hechos aquí.
+async function mergeRemote() {
+  const result = await Store.load();
+  if (!result.ok) return false;
+
+  const remote = Store.toFile(result.db);
+  // Si lo que hay allá es un guardado nuestro, se compara contra ese.
+  const from = attempts.get(remote.updatedAt) || base;
+  state.db = Store.normalizeDB(Merge.merge(from, Store.toFile(state.db), remote));
+  readGoal();
+  loaded = true;
+  etag = result.etag;
+  base = remote;
+  attempts.clear();
+  return true;
+}
+
+function hasUnsaved() {
+  return dirty;
 }
 
 function getState() {
@@ -278,6 +350,7 @@ function startTimer(payload) {
   if (state.db.activeTimer) return false;
 
   state.db.activeTimer = {
+    id: U.uid(),
     startedAt: new Date().toISOString(),
     generalTheme: String(payload.generalTheme || "").trim().slice(0, 80),
     specificTheme: String(payload.specificTheme || "").trim().slice(0, 80),
@@ -396,6 +469,7 @@ function importDB(incoming, choices) {
 export const State = {
   init,
   reload,
+  hasUnsaved,
   subscribe,
   getState,
   setGroupSameDay,

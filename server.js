@@ -4,7 +4,7 @@ const http = require("http");
 const fs = require("fs");
 const fsp = require("fs/promises");
 const path = require("path");
-const { randomUUID } = require("crypto");
+const { createHash, randomUUID } = require("crypto");
 
 const PORT = Number(process.env.PORT || 43871);
 const DATA_PATH = process.env.DATA_PATH || path.join(__dirname, "data", "tempo.json");
@@ -106,26 +106,66 @@ async function ensureDataFile() {
   await fsp.mkdir(path.dirname(DATA_PATH), { recursive: true });
   try {
     await fsp.access(DATA_PATH, fs.constants.F_OK);
-  } catch {
+  } catch (error) {
+    // Solo se crea si no existe: con otro error el archivo puede estar ahí.
+    if (error.code !== "ENOENT") throw error;
     await atomicWrite(DATA_PATH, JSON.stringify(emptyDB(), null, 2));
   }
 }
 
+function httpError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+// Si no se puede leer, responde con error y no toca el archivo: puede ser un
+// bloqueo pasajero, y reemplazarlo borraría los datos.
 async function readDB() {
-  await ensureDataFile();
+  let raw;
   try {
-    const raw = await fsp.readFile(DATA_PATH, "utf8");
-    return normalizeDB(JSON.parse(raw));
+    await ensureDataFile();
+    raw = await fsp.readFile(DATA_PATH, "utf8");
   } catch (error) {
-    // If file is corrupt, preserve a backup and start fresh.
-    const backup = `${DATA_PATH}.corrupt-${Date.now()}`;
-    try {
-      await fsp.copyFile(DATA_PATH, backup);
-    } catch {}
-    const fresh = emptyDB();
-    await atomicWrite(DATA_PATH, JSON.stringify(fresh, null, 2));
-    return fresh;
+    console.error("No se pudo leer el archivo de datos:", error);
+    throw httpError(503, "No se pudo leer el archivo de datos. No se cambió nada; vuelve a intentar.");
   }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {}
+  if (!isObject(parsed)) {
+    console.error(`El archivo de datos está dañado: ${DATA_PATH}`);
+    throw httpError(500, "El archivo de datos está dañado. No se cambió nada: repáralo o reemplázalo por un respaldo.");
+  }
+  return { db: normalizeDB(parsed), raw };
+}
+
+// Identifica el contenido exacto del archivo.
+function etagOf(raw) {
+  return `"${createHash("sha256").update(raw).digest("hex")}"`;
+}
+
+// Los guardados van de a uno: revisar la versión y escribir no se mezclan.
+let writing = Promise.resolve();
+
+function saveDB(db, expected) {
+  const result = writing.then(async () => {
+    const { raw } = await readDB();
+    const content = JSON.stringify(db, null, 2);
+    // Un reintento de algo que ya quedó guardado también está bien.
+    if (content !== raw) {
+      if (expected !== etagOf(raw)) {
+        throw httpError(409, "Los datos cambiaron desde otra pestaña o dispositivo.");
+      }
+      await backupLegacy(db);
+      await atomicWrite(DATA_PATH, content);
+    }
+    return etagOf(content);
+  });
+  writing = result.catch(() => {});
+  return result;
 }
 
 async function atomicWrite(filePath, content) {
@@ -135,12 +175,13 @@ async function atomicWrite(filePath, content) {
   await fsp.rename(tmp, filePath);
 }
 
-function sendJSON(res, status, data) {
+function sendJSON(res, status, data, headers = {}) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Content-Length": Buffer.byteLength(body),
     "Cache-Control": "no-store",
+    ...headers,
   });
   res.end(body);
 }
@@ -172,7 +213,12 @@ async function readBody(req) {
 }
 
 function safeStaticPath(urlPath) {
-  const decoded = decodeURIComponent(urlPath.split("?")[0]);
+  let decoded;
+  try {
+    decoded = decodeURIComponent(urlPath.split("?")[0]);
+  } catch {
+    throw httpError(400, "Dirección no válida.");
+  }
   const relative = decoded === "/" ? "/index.html" : decoded;
   const resolved = path.resolve(PUBLIC_DIR, `.${relative}`);
   if (!resolved.startsWith(PUBLIC_DIR + path.sep) && resolved !== PUBLIC_DIR) return null;
@@ -181,7 +227,8 @@ function safeStaticPath(urlPath) {
 
 // La página se arma por partes: cada línea <!-- include views/... --> se
 // reemplaza por ese archivo de public/ (que a su vez puede incluir otros).
-const INCLUDE = /^[ \t]*<!-- include ([\w./-]+) -->\n/m;
+// En Windows git puede dejar los archivos con finales de línea \r\n.
+const INCLUDE = /^[ \t]*<!-- include ([\w./-]+) -->\r?\n/m;
 
 async function renderHTML(filePath, depth = 0) {
   if (depth > 5) throw new Error("Demasiados include anidados.");
@@ -249,19 +296,24 @@ async function serveStatic(req, res) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
-
   try {
+    const url = { pathname: (req.url || "/").split("?")[0] };
+
     if (req.method === "GET" && url.pathname === "/api/health") {
       return sendJSON(res, 200, { ok: true });
     }
 
     if (req.method === "GET" && url.pathname === "/api/db") {
-      const db = await readDB();
-      return sendJSON(res, 200, db);
+      const { db, raw } = await readDB();
+      return sendJSON(res, 200, db, { ETag: etagOf(raw) });
     }
 
     if (req.method === "PUT" && url.pathname === "/api/db") {
+      const expected = req.headers["if-match"];
+      if (!expected) {
+        return sendJSON(res, 428, { error: "Falta If-Match con el ETag de GET /api/db. Recarga la página." });
+      }
+
       const raw = await readBody(req);
       let parsed;
       try {
@@ -272,10 +324,8 @@ const server = http.createServer(async (req, res) => {
 
       const db = normalizeDB(parsed);
       if (!db.updatedAt) db.updatedAt = nowISO();
-      await ensureDataFile();
-      await backupLegacy(db);
-      await atomicWrite(DATA_PATH, JSON.stringify(db, null, 2));
-      return sendJSON(res, 200, { ok: true, updatedAt: db.updatedAt });
+      const etag = await saveDB(db, expected);
+      return sendJSON(res, 200, { ok: true, updatedAt: db.updatedAt }, { ETag: etag });
     }
 
     if (url.pathname.startsWith("/api/")) {
@@ -286,14 +336,15 @@ const server = http.createServer(async (req, res) => {
       return sendText(res, 405, "Method not allowed");
     }
 
-    return serveStatic(req, res);
+    // Con await, sus errores llegan al catch en vez de tumbar el servidor.
+    return await serveStatic(req, res);
   } catch (error) {
     const status = error.status || 500;
     return sendJSON(res, status, { error: error.message || "Server error" });
   }
 });
 
-module.exports = { renderHTML };
+module.exports = { renderHTML, server };
 
 // Al importarlo (pruebas) no arranca el servidor.
 if (require.main === module) startServer();

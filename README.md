@@ -10,7 +10,7 @@ Requiere Docker con Compose:
 docker compose up -d --build
 ```
 
-`--build` hace falta solo la primera vez. El contenedor lee el código de esta carpeta: los cambios en `public/` se ven al recargar la página, y si cambia `server.js` el servidor se reinicia solo (lo hace `watch.js`, que revisa el archivo cada segundo; también funciona al cambiar de rama con git).
+`--build` hace falta solo la primera vez. El contenedor lee el código de esta carpeta: los cambios en `public/` se ven al recargar la página, y si cambia `server.js` o se cae, el servidor se reinicia solo (lo hace `watch.js`, que revisa el archivo cada segundo; también funciona al cambiar de rama con git). Si cambia `watch.js`, hay que correr `docker compose restart`.
 
 Luego abre <http://localhost:43871>.
 
@@ -142,7 +142,8 @@ almuerzo 1pm
 - Biblioteca de temas y etiquetas: guardar, renombrar, eliminar, vaciar y reutilizar. Las etiquetas se guardan por separado y puedes aplicar varias a la vez con un clic.
 - Reutilizar una entrada mantiene su fecha original.
 - Editar y eliminar entradas.
-- Guardado automático en servidor; se recarga al volver a la pestaña.
+- Guardado automático en servidor; se recarga al volver a la pestaña. Si el servidor no responde, los cambios se guardan solos cuando vuelve (sin cerrar la pestaña).
+- Varias pestañas a la vez: si otra guardó antes, se combinan los cambios. Si las dos tocaron el mismo registro, gana el cambio más reciente.
 - Atajos: `Ctrl/Cmd + Enter` guarda entrada, `Enter` en un tema o etiqueta lo guarda en la biblioteca, `Ctrl/Cmd + K` enfoca búsqueda.
 
 ## Estructura
@@ -180,6 +181,7 @@ tempo-app/
         │   ├── records.js     # entradas, bloques y vista previa al guardar
         │   ├── recurring.js   # tareas repetidas
         │   ├── importer.js    # comparar y combinar al importar
+        │   ├── merge.js       # combinar cambios de varias pestañas al guardar
         │   └── state.js       # estado: guardar, recargar, deshacer, preferencias
         ├── ui/                # pantalla: un archivo por parte
         │   ├── ui.js          # avisos y confirmaciones
@@ -222,8 +224,10 @@ npm test
 ## API
 
 - `GET /api/health` → `{ "ok": true }`
-- `GET /api/db` → documento JSON completo
-- `PUT /api/db` → guarda el documento completo; responde `{ "ok": true, "updatedAt": "..." }`
+- `GET /api/db` → documento JSON completo, con su versión en la cabecera `ETag`
+- `PUT /api/db` → guarda el documento completo; responde `{ "ok": true, "updatedAt": "..." }` y el nuevo `ETag`. Requiere la cabecera `If-Match` con el `ETag` leído: sin ella responde `428`, y si los datos cambiaron desde entonces, `409` sin guardar nada
+
+Si el archivo de datos no se puede leer o está dañado, la API responde con error y no lo modifica.
 
 El frontend usa esos endpoints como única fuente de verdad. Ya no depende de `localStorage` ni de vincular un archivo con el navegador, así que desaparece el problema del watcher/Live Server recargando la página.
 
