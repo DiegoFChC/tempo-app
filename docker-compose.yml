@@ -12,6 +12,8 @@ services:
     environment:
       PORT: 43871
       DATA_PATH: /data/tempo.json
+      # Dominios por los que se entra en un deploy, separados por comas (.env).
+      TEMPO_HOSTS: ${TEMPO_HOSTS:-}
     volumes:
       # El código se lee de esta carpeta: los cambios se ven al recargar la página.
       - ./:/app:ro

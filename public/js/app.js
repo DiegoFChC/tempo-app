@@ -167,6 +167,7 @@ function bindLog() {
     if (action === "make-flex") Edit.open(button.dataset.id, true);
     if (action === "delete") Edit.confirmDelete(button.dataset.id);
     if (action === "reset-filters") S.resetFilters();
+    if (action === "show-more") R.showMore();
   });
 }
 

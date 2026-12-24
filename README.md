@@ -45,7 +45,13 @@ En el equipo o servidor donde se haga el deploy, Tempo **tiene que permitir la e
 3. Permite el puerto TCP 43871 en el firewall del equipo.
 4. Desde el celular, en la misma red, abre `http://IP-DEL-EQUIPO:43871`. La IP se ve con `ipconfig` (Windows), `ip addr` (Linux) o en los ajustes de red (Mac).
 
-Sin Docker, arranca con la variable `HOST=0.0.0.0` en lugar del paso 1 y 2.
+Si se entra con un dominio (por ejemplo, `tempo.miempresa.com`), agrégalo también al `.env`; varios van separados por comas. Sin eso, Tempo responde "Dominio no permitido". Las IP y los nombres de la red local (`mi-pc`, `mi-mac.local`) ya funcionan.
+
+```
+TEMPO_HOSTS=tempo.miempresa.com
+```
+
+Sin Docker, arranca con la variable `HOST=0.0.0.0` (y `TEMPO_HOSTS` si hace falta) en lugar de los pasos 1 y 2.
 
 **Antes de abrirlo, ten en cuenta:**
 
@@ -260,6 +266,8 @@ npm test
 - `GET /api/health` → `{ "ok": true }`
 - `GET /api/db` → documento JSON completo, con su versión en la cabecera `ETag`
 - `PUT /api/db` → guarda el documento completo; responde `{ "ok": true, "updatedAt": "..." }` y el nuevo `ETag`. Requiere la cabecera `If-Match` con el `ETag` leído: sin ella responde `428`, y si los datos cambiaron desde entonces, `409` sin guardar nada
+
+`GET /api/db` acepta `If-None-Match` con el último `ETag`: si nada cambió, responde `304` sin datos. Las respuestas van comprimidas (gzip) si el navegador lo acepta. El tope por guardado es de 32 MB, unos 65.000 registros.
 
 Si el archivo de datos no se puede leer o está dañado, la API responde con error y no lo modifica.
 

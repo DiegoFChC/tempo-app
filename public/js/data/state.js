@@ -99,11 +99,14 @@ async function reload() {
   if (dirty) return void (await flush(true));
 
   const before = revision;
-  const result = await Store.load();
+  const result = await Store.load(loaded ? etag : "");
   // Si se cambió algo mientras tanto, esta respuesta ya es vieja.
   if (before !== revision) return;
 
-  if (result.ok) {
+  if (result.unchanged) {
+    if (state.storageAvailable) return; // nada que volver a pintar
+    state.storageAvailable = true;
+  } else if (result.ok) {
     loaded = true;
     adopt(result);
   } else {

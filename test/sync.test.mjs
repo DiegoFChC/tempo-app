@@ -14,7 +14,7 @@ globalThis.fetch = async (url, { method, headers, body } = {}) => {
     ok: status === 200, status, json: async () => structuredClone(data),
     headers: new Headers({ ETag: `"${server.version}"` }),
   });
-  if (method !== "PUT") return reply(200, server.data);
+  if (method !== "PUT") return headers["If-None-Match"] === `"${server.version}"` ? reply(304) : reply(200, server.data);
   if (headers["If-Match"] !== `"${server.version}"`) return reply(409, {});
   server.data = JSON.parse(body);
   server.version += 1;
@@ -144,4 +144,16 @@ test("los cambios seguidos se guardan todos", async () => {
   assert.equal(S.undo(), true);
   await idle();
   assert.deepEqual(stored(), ["08:00 A", "10:00 B"]);
+});
+
+test("al volver a la pestaña solo descarga si algo cambió", async () => {
+  add("08:00", "09:00", "A");
+  await idle();
+  const db = S.getState().db;
+  await S.reload();
+  assert.equal(S.getState().db, db, "sin cambios sigue la misma base");
+
+  otherTab((other) => push(other, "15:00", "16:00", "Otra"));
+  await S.reload();
+  assert.deepEqual(shown(), ["08:00 A", "15:00 Otra"]);
 });

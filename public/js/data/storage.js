@@ -383,9 +383,15 @@ function toFile(source) {
 
 // Devuelve { ok, db, etag }. etag identifica la versión leída: hay que
 // mandarla al guardar. Sin servidor, db es una base vacía y ok es false.
-async function load() {
+// Con known (un etag), si nada cambió responde { ok, unchanged } sin descargar.
+async function load(known) {
   try {
-    const res = await fetch(API_URL, { headers: { Accept: "application/json" }, cache: "no-store" });
+    const headers = { Accept: "application/json", ...(known ? { "If-None-Match": known } : {}) };
+    const res = await fetch(API_URL, { headers, cache: "no-store" });
+    if (known && res.status === 304) {
+      available = true;
+      return { ok: true, unchanged: true };
+    }
     if (!res.ok) throw new Error(await errorMessage(res));
     const raw = await res.json();
     available = true;

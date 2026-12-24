@@ -101,9 +101,17 @@
   gap: 22px;
 }
 
+.day-list__more {
+  justify-self: center;
+}
+
 .day {
   display: grid;
   gap: 10px;
+}
+
+.day:focus {
+  outline: none;
 }
 
 .day__head {

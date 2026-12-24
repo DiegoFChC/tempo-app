@@ -119,3 +119,51 @@ test("si la copia falla, igual guarda", async (t) => {
   const etag = (await fetch(`${url}/api/db`)).headers.get("etag");
   assert.equal((await put(etag, doc("a"))).status, 200);
 });
+
+test("solo responde a dominios permitidos y con cabeceras de seguridad", async () => {
+  const get = (host) =>
+    new Promise((resolve, reject) => {
+      http.get({ host: "127.0.0.1", port: server.address().port, path: "/api/db", headers: { Host: host } }, (res) => {
+        res.resume();
+        resolve(res);
+      }).on("error", reject);
+    });
+
+  for (const host of ["localhost:43871", "192.168.1.20:43871", "[::1]:43871", "mi-pc", "mi-mac.local:43871"]) {
+    assert.equal((await get(host)).statusCode, 200, host);
+  }
+  for (const host of ["evil.example", "localhost.evil.example:43871", "127.0.0.1.evil.example"]) {
+    const res = await get(host);
+    assert.equal(res.statusCode, 403, host);
+    assert.equal(res.headers["x-content-type-options"], "nosniff");
+    assert.match(res.headers["content-security-policy"], /script-src 'self';/);
+  }
+});
+
+test("comprime y no reenvía lo que el navegador ya tiene", async () => {
+  const big = { ...doc("a"), records: Array.from({ length: 100 }, (_, i) => ({ id: `id-${i}`, description: "igual" })) };
+  fs.writeFileSync(DATA, JSON.stringify(big));
+  const raw = (headers) =>
+    new Promise((resolve, reject) => {
+      http.get(`${url}/api/db`, { headers }, async (res) => {
+        const chunks = [];
+        for await (const chunk of res) chunks.push(chunk);
+        resolve({ res, body: Buffer.concat(chunks) });
+      }).on("error", reject);
+    });
+
+  const plain = await raw({});
+  const packed = await raw({ "Accept-Encoding": "gzip" });
+  assert.equal(plain.res.headers["content-encoding"], undefined);
+  assert.equal(packed.res.headers["content-encoding"], "gzip");
+  assert.ok(packed.body.length < plain.body.length / 3);
+  assert.deepEqual(require("node:zlib").gunzipSync(packed.body), plain.body);
+
+  const same = await raw({ "If-None-Match": plain.res.headers.etag });
+  assert.equal(same.res.statusCode, 304);
+  assert.equal(same.body.length, 0);
+
+  const file = await fetch(`${url}/js/app.js`);
+  const again = await fetch(`${url}/js/app.js`, { headers: { "If-None-Match": file.headers.get("etag") } });
+  assert.equal(again.status, 304);
+});
