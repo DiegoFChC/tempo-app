@@ -6,7 +6,9 @@ services:
     # Reinicia el servidor cuando cambia server.js (ver watch.js).
     command: node watch.js
     ports:
-      - "43871:43871"
+      # Sin configurar nada, solo entra este equipo. Para entrar desde celulares
+      # y otros equipos: TEMPO_BIND=0.0.0.0 en .env (ver "Deploy" en el README).
+      - "${TEMPO_BIND:-127.0.0.1}:43871:43871"
     environment:
       PORT: 43871
       DATA_PATH: /data/tempo.json

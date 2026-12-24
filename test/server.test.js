@@ -24,7 +24,11 @@ test.after(() => {
   server.closeAllConnections();
   fs.rmSync(dir, { recursive: true });
 });
-test.beforeEach(() => fs.rmSync(DATA, { force: true }));
+const BACKUPS = path.join(dir, "backups");
+test.beforeEach(() => {
+  fs.rmSync(DATA, { force: true });
+  fs.rmSync(BACKUPS, { recursive: true, force: true });
+});
 
 // fetch corrige las direcciones: para mandarlas tal cual hace falta http.
 const status = (target) =>
@@ -86,4 +90,32 @@ test("solo guarda si los datos no cambiaron desde que se leyeron", async () => {
   assert.equal((await put(etag, saved)).status, 200, "repetir lo ya guardado está bien");
   const next = both.find((res) => res.ok).headers.get("etag");
   assert.equal((await put(next, doc("c"))).status, 200);
+});
+
+test("copia los datos antes del primer guardado del día y deja las últimas 7", async () => {
+  fs.mkdirSync(BACKUPS);
+  for (let day = 1; day <= 8; day += 1) fs.writeFileSync(path.join(BACKUPS, `tempo-2020-01-0${day}.json`), "{}");
+  fs.writeFileSync(path.join(BACKUPS, "mio.json"), "{}");
+  fs.writeFileSync(DATA, JSON.stringify(doc("antes")));
+
+  let etag = (await fetch(`${url}/api/db`)).headers.get("etag");
+  for (const id of ["uno", "dos"]) {
+    const res = await put(etag, doc(id));
+    assert.equal(res.status, 200);
+    etag = res.headers.get("etag");
+  }
+
+  const files = fs.readdirSync(BACKUPS).filter((name) => name.startsWith("tempo-")).sort();
+  assert.equal(files.length, 7);
+  assert.equal(files[0], "tempo-2020-01-03.json");
+  // La de hoy tiene lo que había antes de los dos guardados.
+  assert.equal(JSON.parse(fs.readFileSync(path.join(BACKUPS, files[6]), "utf8")).records[0].id, "antes");
+  assert.ok(fs.existsSync(path.join(BACKUPS, "mio.json")), "no toca otros archivos");
+});
+
+test("si la copia falla, igual guarda", async (t) => {
+  t.mock.method(console, "error", () => {});
+  fs.writeFileSync(BACKUPS, "no es una carpeta");
+  const etag = (await fetch(`${url}/api/db`)).headers.get("etag");
+  assert.equal((await put(etag, doc("a"))).status, 200);
 });

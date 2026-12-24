@@ -80,7 +80,8 @@ function parse(text, defaultDate) {
 
   String(text || "").split(/\r?\n/).forEach((raw, index) => {
     const line = raw.trim().replace(/^[-•]\s+/, "");
-    if (!line) return;
+    // Las IA suelen responder dentro de un bloque de código (```).
+    if (!line || line.startsWith("```")) return;
 
     const fail = (message) => problems.push({ line: index + 1, message });
 

@@ -3,6 +3,7 @@
    ========================================================================== */
 
 import { Paste } from "../../core/paste.js";
+import { Prompt } from "../../core/prompt.js";
 import { Utils as U } from "../../core/utils.js";
 import { State as S } from "../../data/state.js";
 import { Form } from "../form.js";
@@ -49,6 +50,50 @@ function refreshPaste() {
       : `Guardar ${U.pluralize(parsed.items.length, "registro", "registros")}`;
 }
 
+function promptText() {
+  const names = (type) => S.sortedLibrary(type).map((item) => item.name);
+  // Los tickets cambian cada semana: no sirven como nombres conocidos.
+  const tags = S.tagOptions().map((tag) => tag.name).filter((name) => !U.isTicket(name));
+  return Prompt.build({
+    date: U.todayISO(),
+    // Los temas pueden usarse sin estar en la biblioteca: van después.
+    general: U.uniqueNames(names("general").concat(S.getThemeNames().general)),
+    specific: U.uniqueNames(names("specific").concat(S.getThemeNames().specific)),
+    tags,
+    recurring: S.getRecurring(),
+  });
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Sin permiso o abierto por http desde otro equipo: la forma antigua.
+    // Va dentro del diálogo porque lo de afuera no puede recibir el foco.
+    const area = document.createElement("textarea");
+    area.value = text;
+    $("pasteDialog").append(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    return copied;
+  }
+}
+
+let promptTimer = null;
+
+async function copyPrompt() {
+  const button = $("pastePromptBtn");
+  const copied = await copyText(promptText());
+  button.textContent = copied ? "¡Copiadas!" : "No se pudieron copiar";
+  button.focus();
+  clearTimeout(promptTimer);
+  promptTimer = setTimeout(() => {
+    button.textContent = "Copiar instrucciones para la IA";
+  }, 2500);
+}
+
 function init() {
   const dialog = $("pasteDialog");
 
@@ -61,6 +106,7 @@ function init() {
     if (event.target === dialog) dialog.close();
   });
   $("pasteInput").addEventListener("input", refreshPaste);
+  $("pastePromptBtn").addEventListener("click", copyPrompt);
   $("pasteExampleBtn").addEventListener("click", () => {
     const [year, month, day] = ($("fDate").value || U.todayISO()).split("-");
     const example = [`${day}/${month}/${year}`, ...PASTE_EXAMPLE].join("\n");

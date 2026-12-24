@@ -22,6 +22,37 @@ docker compose down
 
 Los datos **no se pierden** al detener, reiniciar o recrear el contenedor: viven en el volumen `tempo-data`, montado en `/data/tempo.json` dentro del contenedor.
 
+### Quién puede entrar
+
+Al correrlo en tu PC, Tempo solo se abre desde ese mismo equipo, en <http://localhost:43871>. Cada PC tiene su propio Tempo con sus propios datos.
+
+### Deploy: entrar desde celulares y otros equipos
+
+En el equipo o servidor donde se haga el deploy, Tempo **tiene que permitir la entrada desde celulares y otros dispositivos**. Viene cerrado, así que hay que abrirlo:
+
+1. Crea un archivo `.env` junto a `docker-compose.yml` (no se sube a git) con esta línea:
+
+   ```
+   TEMPO_BIND=0.0.0.0
+   ```
+
+2. Aplica el cambio (`restart` no alcanza):
+
+   ```bash
+   docker compose up -d
+   ```
+
+3. Permite el puerto TCP 43871 en el firewall del equipo.
+4. Desde el celular, en la misma red, abre `http://IP-DEL-EQUIPO:43871`. La IP se ve con `ipconfig` (Windows), `ip addr` (Linux) o en los ajustes de red (Mac).
+
+Sin Docker, arranca con la variable `HOST=0.0.0.0` en lugar del paso 1 y 2.
+
+**Antes de abrirlo, ten en cuenta:**
+
+- Tempo no tiene usuarios ni contraseña: quien pueda entrar ve y cambia todos los datos. Ábrelo solo en una red de confianza.
+- Todos los que entren a un mismo deploy comparten un solo registro. Si cada persona quiere el suyo, necesita su propio Tempo.
+- **No lo publiques directo en internet.** Para entrar desde fuera de la red, usa una VPN (por ejemplo, Tailscale) o ponlo detrás de un proxy con HTTPS y contraseña.
+
 ### Ejecutar sin Docker
 
 También puedes correrlo directamente con Node 18+:
@@ -127,6 +158,8 @@ almuerzo 1pm
 - Fecha: `14/12/2026`, `14/12`, `hoy` o `ayer`. Sin fecha se usa la del formulario.
 - Almuerzo (opcional): `almuerzo 12pm`, `almuerzo no`. Sin esa línea es automático.
 
+**Con una IA:** en ese diálogo, **Copiar instrucciones para la IA** copia el formato con tus temas, etiquetas y tareas repetidas. Pégalo en el chat de la IA, cuéntale qué hiciste y pega su respuesta en Tempo.
+
 ## Funcionalidades
 
 - Entradas con fecha, inicio, fin, duración calculada, tema general, tema específico, descripción y **etiquetas opcionales** (palabras clave separadas por comas).
@@ -171,7 +204,8 @@ tempo-app/
         ├── core/              # lógica pura, sin pantalla ni datos guardados
         │   ├── utils.js       # fechas, duraciones, comparar y limpiar nombres
         │   ├── schedule.js    # horas AM/PM, bloques ajustables y cruces
-        │   └── paste.js       # leer registros pegados como texto
+        │   ├── paste.js       # leer registros pegados como texto
+        │   └── prompt.js      # instrucciones para que una IA los escriba
         ├── data/              # la base: reglas, carga y guardado
         │   ├── registry.js    # temas y etiquetas con id (una sola vez cada uno)
         │   ├── storage.js     # formato del archivo, migración, leer y guardar
@@ -230,6 +264,19 @@ npm test
 Si el archivo de datos no se puede leer o está dañado, la API responde con error y no lo modifica.
 
 El frontend usa esos endpoints como única fuente de verdad. Ya no depende de `localStorage` ni de vincular un archivo con el navegador, así que desaparece el problema del watcher/Live Server recargando la página.
+
+## Copias automáticas
+
+Antes del primer guardado de cada día, el servidor copia los datos como estaban en `backups/tempo-AAAA-MM-DD.json`, junto a `tempo.json`, y conserva las últimas 7. Están en el mismo disco: no reemplazan un respaldo en otro lugar.
+
+Para volver a una, con Docker:
+
+```bash
+docker compose exec tempo ls /data/backups
+docker compose exec tempo cp /data/backups/tempo-2026-12-14.json /data/tempo.json
+```
+
+Luego recarga la página. Sin Docker están en `./data/backups/`.
 
 ## Respaldo manual
 

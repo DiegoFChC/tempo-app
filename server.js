@@ -7,7 +7,12 @@ const path = require("path");
 const { createHash, randomUUID } = require("crypto");
 
 const PORT = Number(process.env.PORT || 43871);
+// Solo se atiende a este equipo. Dentro de Docker hay que escuchar en todas las
+// interfaces; ahí el acceso lo limita el puerto de docker-compose.yml.
+const HOST = process.env.HOST || (fs.existsSync("/.dockerenv") ? "0.0.0.0" : "127.0.0.1");
 const DATA_PATH = process.env.DATA_PATH || path.join(__dirname, "data", "tempo.json");
+const BACKUP_DIR = path.join(path.dirname(DATA_PATH), "backups");
+const BACKUPS_KEPT = 7;
 const PUBLIC_DIR = path.join(__dirname, "public");
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
@@ -102,6 +107,27 @@ async function backupLegacy(db) {
   } catch {}
 }
 
+// Antes del primer guardado de cada día copia los datos como estaban, y deja
+// las últimas copias. Si falla, avisa en la consola pero no impide guardar.
+async function backupDaily(raw) {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const name = `tempo-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.json`;
+
+  try {
+    await fsp.mkdir(BACKUP_DIR, { recursive: true });
+    const isBackup = (file) => /^tempo-\d{4}-\d{2}-\d{2}\.json$/.test(file);
+    const existing = (await fsp.readdir(BACKUP_DIR)).filter(isBackup);
+    if (existing.includes(name)) return;
+
+    await atomicWrite(path.join(BACKUP_DIR, name), raw);
+    const old = existing.concat(name).sort().slice(0, -BACKUPS_KEPT);
+    for (const file of old) await fsp.rm(path.join(BACKUP_DIR, file), { force: true });
+  } catch (error) {
+    console.error("No se pudo hacer la copia diaria:", error);
+  }
+}
+
 async function ensureDataFile() {
   await fsp.mkdir(path.dirname(DATA_PATH), { recursive: true });
   try {
@@ -160,6 +186,7 @@ function saveDB(db, expected) {
         throw httpError(409, "Los datos cambiaron desde otra pestaña o dispositivo.");
       }
       await backupLegacy(db);
+      await backupDaily(raw);
       await atomicWrite(DATA_PATH, content);
     }
     return etagOf(content);
@@ -352,7 +379,7 @@ if (require.main === module) startServer();
 function startServer() {
   ensureDataFile()
     .then(() => {
-      server.listen(PORT, "0.0.0.0", () => {
+      server.listen(PORT, HOST, () => {
         console.log(`Tempo running on http://localhost:${PORT}`);
         console.log(`Data file: ${DATA_PATH}`);
       });
