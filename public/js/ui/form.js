@@ -279,9 +279,9 @@ function savedToast(message) {
 }
 
 function ensureVisible(date) {
-  const from = S.rangeStart(S.getState().filters.range);
-  if (from && date < from) {
-    S.setFilter({ range: "all" });
+  const { from, to } = S.rangeBounds();
+  if ((from && date < from) || (to && date > to)) {
+    S.setFilter({ range: "all", from: "", to: "" });
   }
 }
 

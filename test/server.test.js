@@ -167,3 +167,10 @@ test("comprime y no reenvía lo que el navegador ya tiene", async () => {
   const again = await fetch(`${url}/js/app.js`, { headers: { "If-None-Match": file.headers.get("etag") } });
   assert.equal(again.status, 304);
 });
+
+test("guarda las marcas de día tal cual", async () => {
+  const etag = (await fetch(`${url}/api/db`)).headers.get("etag");
+  const days = [{ id: "2026-12-25", date: "2026-12-25", kind: "off", reason: "Navidad", overtime: [], updatedAt: "x" }];
+  assert.equal((await put(etag, { ...doc("a"), days })).status, 200);
+  assert.deepEqual((await (await fetch(`${url}/api/db`)).json()).days, days);
+});

@@ -1,0 +1,151 @@
+/* ---------- Marcas de día: horas extra, jornada parcial, no laborable ---------- */
+
+.log__mark {
+  margin-left: auto;
+}
+
+.icon-btn--sm {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+
+.icon-btn--sm svg {
+  width: 13px;
+  height: 13px;
+}
+
+.day__total .icon-btn--sm {
+  align-self: center;
+}
+
+.day-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 4px;
+}
+
+.day-mark {
+  padding: 3px 9px;
+  font-size: 11.5px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-full);
+}
+
+.day-mark--off {
+  color: var(--text-soft);
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+
+.day-mark--extra {
+  color: var(--green);
+  background: var(--green-soft);
+  border-color: rgba(52, 211, 153, 0.3);
+}
+
+/* Diálogo */
+
+.dialog--day {
+  width: min(620px, calc(100vw - 28px));
+}
+
+.day-form {
+  display: grid;
+  gap: 14px;
+}
+
+.day-form__date {
+  max-width: 200px;
+}
+
+.day-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.day-kinds legend {
+  margin-bottom: 6px;
+}
+
+.day-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  color: var(--text-soft);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  cursor: pointer;
+}
+
+.day-kind:has(input:checked) {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+.day-kind input {
+  accent-color: var(--accent);
+}
+
+.day-overtime {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.day-overtime__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.day-overtime__head h3 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.day-overtime__list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day-overtime__list:empty::before {
+  content: "Sin horas extra este día.";
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.day-overtime__row {
+  display: grid;
+  grid-template-columns: 96px 96px 1fr auto;
+  gap: 6px;
+  align-items: center;
+}
+
+@media (max-width: 560px) {
+  .day-overtime__row {
+    grid-template-columns: 1fr 1fr auto;
+  }
+
+  .day-overtime__row [data-ot="reason"] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}

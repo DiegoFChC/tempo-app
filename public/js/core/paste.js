@@ -5,6 +5,11 @@
    almuerzo 1pm
    8:00-8:20am | Tema general | Tema específico | Descripción | #Etiqueta
    8am-5pm* | Tema general | Tema específico | Descripción      (* = ajustable)
+
+   Marcas del día (sin |):
+   extra 5pm-6pm: motivo         hora extra, con su rango y el motivo
+   jornada 8am-12pm: motivo      solo se trabajó ese rato
+   festivo: Navidad              no se trabajó (el motivo es opcional)
    ========================================================================== */
 
 import { Schedule as C } from "./schedule.js";
@@ -43,14 +48,43 @@ function parseTags(text) {
     .filter(Boolean);
 }
 
+function parseRangeText(text) {
+  const parts = text.split(/\s*[-–—]\s*|\s+a\s+/);
+  return parts.length === 2 ? C.parseRange(parts[0], parts[1]) : null;
+}
+
+// "extra 5pm-6pm: motivo", "jornada 8am-12pm: motivo", "festivo: Navidad".
+// Devuelve { mark } o { error }; null si la línea no es una marca.
+function parseDayMark(line) {
+  const match = /^(extra|horas? extra|jornada|festivo|no laborable)\b\s*(.*)$/i.exec(line);
+  if (!match) return null;
+
+  const word = match[1].toLowerCase();
+  // El motivo va después de los primeros dos puntos que no son de una hora (5:00pm).
+  const [, head = "", reason = ""] = /^(.*?)(?::(?!\d)\s*(.*))?$/.exec(match[2].trim()) || [];
+  const text = reason.trim();
+
+  if (word === "festivo" || word === "no laborable") {
+    return { mark: { kind: "off", reason: [head.trim(), text].filter(Boolean).join(": ") } };
+  }
+
+  const range = parseRangeText(head.trim());
+  const example = word === "jornada" ? "jornada 8am-12pm: motivo" : "extra 5pm-6pm: motivo";
+  if (!range) return { error: `No entiendo las horas de “${line.slice(0, 60)}”. Ejemplo: ${example}` };
+  if (!text) return { error: `Falta el motivo después de los dos puntos. Ejemplo: ${example}` };
+
+  return word === "jornada"
+    ? { mark: { kind: "partial", ...range, reason: text } }
+    : { mark: { overtime: [{ ...range, reason: text }] } };
+}
+
 function parseEntry(line) {
   const [time, ...fields] = line.split("|").map((part) => part.trim());
 
   if (time.startsWith("*")) return { error: "Pon el * después de las horas: 8am-5pm*" };
 
   const flexible = time.endsWith("*");
-  const parts = time.replace(/\*$/, "").split(/\s*[-–—]\s*|\s+a\s+/);
-  const range = parts.length === 2 ? C.parseRange(parts[0], parts[1]) : null;
+  const range = parseRangeText(time.replace(/\*$/, ""));
 
   if (!range) return { error: `No entiendo las horas “${time}”. Ejemplo: 8:00am-9:30am` };
   if (!fields[0]) return { error: "Falta el tema general." };
@@ -71,9 +105,11 @@ function parseEntry(line) {
   };
 }
 
-// Devuelve { items, problems: [{ line, message }] }.
+// Devuelve { items, days, problems: [{ line, message }] }.
+// days: marcas del día, en el orden en que llegaron, cada una con su fecha.
 function parse(text, defaultDate) {
   const items = [];
+  const days = [];
   const problems = [];
   const lunches = new Map();
   let date = defaultDate;
@@ -86,6 +122,13 @@ function parse(text, defaultDate) {
     const fail = (message) => problems.push({ line: index + 1, message });
 
     if (!line.includes("|")) {
+      const day = parseDayMark(line);
+      if (day) {
+        if (day.error) fail(day.error);
+        else days.push({ ...day.mark, date, line: index + 1 });
+        return;
+      }
+
       const lunch = /^almuerzo\b(.*)$/i.exec(line);
       if (lunch) {
         const value = parseLunch(lunch[1]);
@@ -118,7 +161,17 @@ function parse(text, defaultDate) {
     if (item.flexible) item.lunch = lunches.has(item.date) ? lunches.get(item.date).value : "auto";
   }
 
-  return { items, problems: problems.sort((a, b) => a.line - b.line) };
+  // Dos jornadas o dos “festivo” para la misma fecha: vale la última, pero se avisa.
+  const kinds = new Map();
+  for (const day of days) {
+    if (!day.kind) continue;
+    if (kinds.has(day.date)) {
+      problems.push({ line: day.line, message: "Esa fecha ya tiene una jornada o un festivo más arriba." });
+    }
+    kinds.set(day.date, day);
+  }
+
+  return { items, days, problems: problems.sort((a, b) => a.line - b.line) };
 }
 
 export const Paste = { parse };

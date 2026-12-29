@@ -7,6 +7,7 @@ import { Utils as U } from "./core/utils.js";
 import { State as S } from "./data/state.js";
 import { Composer } from "./ui/composer.js";
 import { DataDialogs } from "./ui/dialogs/data.js";
+import { DayDialog } from "./ui/dialogs/day.js";
 import { Edit } from "./ui/dialogs/edit.js";
 import { LibraryDialog } from "./ui/dialogs/library.js";
 import { PasteDialog } from "./ui/dialogs/paste.js";
@@ -31,6 +32,7 @@ async function init() {
   Composer.init();
   PasteDialog.init();
   RecurringDialog.init();
+  DayDialog.init();
   LibraryDialog.init();
   bindFilters();
   bindLog();
@@ -98,19 +100,51 @@ function updateClock() {
 /* ---------- Filtros y registro ---------- */
 
 function bindFilters() {
-  $("searchInput").addEventListener("input", (event) => {
-    S.setFilter({ query: event.target.value });
+  // La búsqueda solo corre con Enter, no con cada letra.
+  $("searchForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    S.setFilter({ query: $("searchInput").value });
+  });
+  // La X del buscador lo vacía: eso sí quita la búsqueda.
+  $("searchInput").addEventListener("search", (event) => {
+    if (!event.target.value) S.setFilter({ query: "" });
   });
 
   $("rangeChips").addEventListener("click", (event) => {
     const button = event.target.closest(".chip");
     if (!button) return;
-    S.setFilter({ range: button.dataset.range });
+    S.setFilter({ range: button.dataset.range, from: "", to: "" });
   });
+
+  // Fechas: se aplican al elegir una completa (o con Enter). Un año a medio
+  // escribir (0002) no cuenta.
+  const applyDates = () => {
+    const read = (id) => {
+      const value = $(id).value;
+      return U.isValidISODate(value) && value >= "2000-01-01" ? value : "";
+    };
+    let from = read("fromDate");
+    let to = read("toDate");
+    if (from && to && from > to) [from, to] = [to, from];
+    if (from || to) S.setFilter({ range: "custom", from, to });
+    else if (!$("fromDate").value && !$("toDate").value && S.getState().filters.range === "custom") {
+      S.setFilter({ range: "all", from: "", to: "" });
+    }
+  };
+  for (const id of ["fromDate", "toDate"]) {
+    $(id).addEventListener("change", applyDates);
+    $(id).addEventListener("keydown", (event) => {
+      if (event.key === "Enter") applyDates();
+    });
+  }
 
   $("themeFilter").addEventListener("change", (event) => {
     S.setFilter({ general: event.target.value });
   });
+  $("tagFilter").addEventListener("change", (event) => {
+    S.setFilter({ tag: event.target.value });
+  });
+  $("clearFilters").addEventListener("click", () => S.resetFilters());
 
   $("groupSameToggle").addEventListener("change", (event) => {
     const enabled = S.setGroupSameDay(event.target.checked);
@@ -124,6 +158,8 @@ function bindFilters() {
 }
 
 function bindLog() {
+  $("markDayBtn").addEventListener("click", () => DayDialog.open());
+
   // Descripción larga: clic (o Enter/espacio) para verla completa y otra vez para cortarla.
   // Si se está seleccionando texto para copiarlo, no se abre ni se cierra.
   $("dayList").addEventListener("keydown", (event) => {
@@ -168,6 +204,7 @@ function bindLog() {
     if (action === "delete") Edit.confirmDelete(button.dataset.id);
     if (action === "reset-filters") S.resetFilters();
     if (action === "show-more") R.showMore();
+    if (action === "mark-day") DayDialog.open(button.dataset.date);
   });
 }
 

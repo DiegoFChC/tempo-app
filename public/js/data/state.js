@@ -7,6 +7,7 @@
 
 import { Schedule as C } from "../core/schedule.js";
 import { Utils as U } from "../core/utils.js";
+import { Days } from "./days.js";
 import { Importer as Imp } from "./importer.js";
 import { Library as L } from "./library.js";
 import { Merge } from "./merge.js";
@@ -43,7 +44,10 @@ const state = {
   filters: {
     query: "",
     general: "all",
+    tag: "all",
     range: "today",
+    from: "", // con range "custom"
+    to: "",
   },
   groupSameDay: loadGroupPref(),
   goalHours: loadGoalPref(),
@@ -241,6 +245,42 @@ function isGroupExpanded(key) {
   return state.expandedGroups.has(key);
 }
 
+/* ---------- Marcas de día ---------- */
+
+// data: { kind, start, end, reason, overtime }. Sin nada que marcar, la quita.
+function setDay(date, data) {
+  if (!U.isValidISODate(date)) return false;
+  const days = Days.set(state.db.days, date, data, new Date().toISOString());
+  const strip = (day) => JSON.stringify(day ? { ...day, updatedAt: "" } : null);
+  if (strip(days.find((day) => day.date === date)) === strip(Days.find(state.db, date))) return true;
+  state.db.days = days;
+  commit();
+  return true;
+}
+
+// Varias marcas a la vez (texto pegado): se suman a lo que ya tenga cada día.
+function saveDayMarks(marks) {
+  if (!marks.length) return true;
+  state.db.days = Days.applyMarks(state.db.days, marks, new Date().toISOString());
+  commit();
+  return true;
+}
+
+// Cómo quedarían los días con esas marcas, sin guardar: { days, problems }.
+function previewDayMarks(marks) {
+  const days = Days.applyMarks(state.db.days, marks, new Date().toISOString());
+  const problems = [];
+  for (const date of new Set(marks.map((mark) => mark.date))) {
+    const day = days.find((item) => item.date === date);
+    const problem = day && Days.validate(day);
+    if (problem) {
+      const line = marks.filter((mark) => mark.date === date).pop().line;
+      problems.push({ line, message: problem.message });
+    }
+  }
+  return { days, problems };
+}
+
 function setDailyGoal(hours) {
   const value = Number(hours);
   if (!Number.isFinite(value) || value <= 0 || value > 24) return false;
@@ -251,13 +291,14 @@ function setDailyGoal(hours) {
   return true;
 }
 
+// Un tema o etiqueta que ya no existe deja de filtrar.
 function ensureFiltersValid() {
-  if (state.filters.general === "all") return;
-
-  const target = U.textKey(state.filters.general);
-  const match = L.names(state.db).general.find((name) => U.textKey(name) === target);
-
-  state.filters.general = match || "all";
+  const names = L.names(state.db);
+  for (const [key, type] of [["general", "general"], ["tag", "tags"]]) {
+    if (state.filters[key] === "all") continue;
+    const target = U.textKey(state.filters[key]);
+    state.filters[key] = names[type].find((name) => U.textKey(name) === target) || "all";
+  }
 }
 
 function setFilter(patch) {
@@ -274,9 +315,7 @@ function setFilter(patch) {
 }
 
 function resetFilters() {
-  state.filters.query = "";
-  state.filters.general = "all";
-  state.filters.range = "all";
+  Object.assign(state.filters, { query: "", general: "all", tag: "all", range: "all", from: "", to: "" });
   emit();
 }
 
@@ -339,6 +378,7 @@ function clearEntries() {
   if (recurring.length) state.db.recurring = recurring;
   state.db.entries = [];
   state.db.blocks = [];
+  state.db.days = [];
   state.db.activeTimer = null;
   commit();
 }
@@ -504,14 +544,23 @@ export const State = {
   saveRecurring,
   removeRecurring,
   importDB,
+  setDay,
+  saveDayMarks,
+  previewDayMarks,
   // Lecturas sobre la base actual.
   rangeStart: Q.rangeStart,
   rangeLabel: Q.rangeLabel,
+  rangeBounds: () => Q.rangeBounds(state.filters),
   groupEntries: Q.group,
   themeBreakdown: Q.themeBreakdown,
   todayEntries: () => Q.today(state.db),
   weekTotal: () => Q.weekTotal(state.db),
   averagePerDay: () => Q.averagePerDay(state.db),
+  getDay: (date) => Days.find(state.db, date),
+  getDays: () => state.db.days || [],
+  validateDay: Days.validate,
+  expectedSeconds: (date) => Days.expectedSeconds(state.db, date, state.goalHours),
+  overtimeBetween: (from, to) => Days.overtimeBetween(state.db, from, to),
   getThemeNames: () => L.names(state.db),
   getThemeUsage: () => L.usageAll(state.db),
   sortedLibrary: (type, usage) => L.sorted(state.db, type, usage),
