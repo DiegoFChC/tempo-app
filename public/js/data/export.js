@@ -190,10 +190,23 @@ function cellRef(col, row) {
   return name + String(row);
 }
 
-function downloadXLSX(db, period) {
-  const header = HEADER;
-  const allRows = [header, ...tableRows(db, period, (value) => Number(value.toFixed(4)))];
+const DAY_HEADER = ["Fecha", "Tipo", "Desde", "Hasta", "Horas", "Motivo"];
 
+// Hoja "Días": una fila por jornada parcial, día no laborable y hora extra.
+function dayRows(db, period) {
+  const rows = [];
+  const hours = (start, end) => Number(((U.timeToMinutes(end) - U.timeToMinutes(start)) / 60).toFixed(4));
+  for (const day of Store.sliceDB(db, period).days || []) {
+    if (day.kind === "off") rows.push([day.date, "No laborable", "", "", 0, day.reason]);
+    if (day.kind === "partial") rows.push([day.date, "Jornada parcial", day.start, day.end, hours(day.start, day.end), day.reason]);
+    for (const item of day.overtime) {
+      rows.push([day.date, "Hora extra", item.start, item.end, hours(item.start, item.end), item.reason]);
+    }
+  }
+  return rows;
+}
+
+function sheetXml(allRows, widths) {
   const sheetRows = allRows.map((row, rowIndex) => {
     const cells = row.map((value, colIndex) => {
       const ref = cellRef(colIndex, rowIndex + 1);
@@ -205,37 +218,42 @@ function downloadXLSX(db, period) {
     return `<row r="${rowIndex + 1}">${cells}</row>`;
   }).join("");
 
-  const lastCol = cellRef(header.length - 1, 1).replace(/\d+$/, "");
-  const lastRow = allRows.length;
-  const dimension = `A1:${lastCol}${lastRow}`;
+  const lastCol = cellRef(allRows[0].length - 1, 1).replace(/\d+$/, "");
+  const dimension = `A1:${lastCol}${allRows.length}`;
+  const cols = widths
+    .map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`)
+    .join("");
 
-  const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <dimension ref="${dimension}"/>
   <sheetViews><sheetView workbookViewId="0"/></sheetViews>
   <sheetFormatPr defaultRowHeight="15"/>
-  <cols>
-    <col min="1" max="1" width="12" customWidth="1"/>
-    <col min="2" max="3" width="10" customWidth="1"/>
-    <col min="4" max="4" width="12" customWidth="1"/>
-    <col min="5" max="5" width="14" customWidth="1"/>
-    <col min="6" max="7" width="22" customWidth="1"/>
-    <col min="8" max="8" width="40" customWidth="1"/>
-    <col min="9" max="9" width="28" customWidth="1"/>
-  </cols>
+  <cols>${cols}</cols>
   <sheetData>${sheetRows}</sheetData>
   <autoFilter ref="${dimension}"/>
 </worksheet>`;
+}
+
+function downloadXLSX(db, period) {
+  const sheets = [
+    {
+      name: "Registro",
+      xml: sheetXml([HEADER, ...tableRows(db, period, (value) => Number(value.toFixed(4)))], [12, 10, 10, 12, 14, 22, 22, 40, 28]),
+    },
+  ];
+  const days = dayRows(db, period);
+  if (days.length) sheets.push({ name: "Días", xml: sheetXml([DAY_HEADER, ...days], [12, 16, 10, 10, 8, 50]) });
 
   const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <sheets><sheet name="Registro" sheetId="1" r:id="rId1"/></sheets>
+  <sheets>${sheets.map((sheet, i) => `<sheet name="${xmlEscape(sheet.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>
 </workbook>`;
 
   const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  ${sheets.map((sheet, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("\n  ")}
+  <Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`;
 
   const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -248,7 +266,7 @@ function downloadXLSX(db, period) {
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  ${sheets.map((sheet, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("\n  ")}
   <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
 </Types>`;
 
@@ -267,7 +285,7 @@ function downloadXLSX(db, period) {
     { name: "xl/workbook.xml", data: workbookXml },
     { name: "xl/_rels/workbook.xml.rels", data: workbookRels },
     { name: "xl/styles.xml", data: stylesXml },
-    { name: "xl/worksheets/sheet1.xml", data: sheetXml },
+    ...sheets.map((sheet, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sheet.xml })),
   ]);
 
   const blob = new Blob([xlsx], {

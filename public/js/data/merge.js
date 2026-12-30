@@ -55,6 +55,7 @@ function merge(base, local, remote) {
       local.recurring || remote.recurring
         ? mergeList(base.recurring, local.recurring, remote.recurring)
         : null,
+    days: mergeList(base.days, local.days, remote.days),
     activeTimer: scalar(base.activeTimer, local.activeTimer, remote.activeTimer),
     updatedAt: new Date().toISOString(),
   };

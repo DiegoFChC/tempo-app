@@ -20,7 +20,20 @@ function rangeStart(range) {
   return null;
 }
 
-function rangeLabel(range) {
+// Fechas que abarca el filtro: { from, to } (null = sin límite).
+// "custom" usa las fechas elegidas; los demás, el período rápido hasta hoy.
+function rangeBounds(filters) {
+  if (filters.range === "custom") return { from: filters.from || null, to: filters.to || null };
+  return { from: rangeStart(filters.range), to: null };
+}
+
+function rangeLabel(range, filters) {
+  if (range === "custom" && filters) {
+    const { from, to } = rangeBounds(filters);
+    if (from && to) return from === to ? U.formatShortDate(from) : `${U.formatShortDate(from)} – ${U.formatShortDate(to)}`;
+    if (from) return `Desde ${U.formatShortDate(from)}`;
+    if (to) return `Hasta ${U.formatShortDate(to)}`;
+  }
   switch (range) {
     case "today":
       return "Hoy";
@@ -34,14 +47,19 @@ function rangeLabel(range) {
 }
 
 function filtered(db, filters) {
-  const { query, general, range } = filters;
+  const { query, general, tag = "all" } = filters;
   const needle = query.trim().toLowerCase();
-  const from = rangeStart(range);
+  const { from, to } = rangeBounds(filters);
+  const tagKey = U.textKey(tag);
 
   return db.entries
     .filter((entry) => {
       if (from && entry.date < from) return false;
+      if (to && entry.date > to) return false;
       if (general !== "all" && U.textKey(entry.generalTheme) !== U.textKey(general)) {
+        return false;
+      }
+      if (tag !== "all" && !(entry.tags || []).some((name) => U.textKey(name) === tagKey)) {
         return false;
       }
 
@@ -186,6 +204,7 @@ function themeBreakdown(entries) {
 export const Queries = {
   sortEntries,
   rangeStart,
+  rangeBounds,
   rangeLabel,
   filtered,
   group,

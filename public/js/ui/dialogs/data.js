@@ -354,7 +354,7 @@ async function wipeData() {
   const count = U.pluralize(db.entries.length, "entrada", "entradas");
   const ok = await UI.confirm({
     title: "Borrar registros",
-    message: `Se descargará una copia de seguridad JSON y después se borrarán ${count}. Los temas de la biblioteca se conservan. Esta acción no se puede deshacer.`,
+    message: `Se descargará una copia de seguridad JSON y después se borrarán ${count} y las marcas de día (horas extra, festivos). Los temas de la biblioteca se conservan. Esta acción no se puede deshacer.`,
     confirmLabel: "Borrar registros",
     danger: true,
   });

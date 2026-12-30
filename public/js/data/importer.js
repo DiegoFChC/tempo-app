@@ -225,6 +225,18 @@ function apply(db, source, choices = new Map()) {
     db.recurring = Array.from(list.values());
   }
 
+  // Marcas de día: por fecha, gana la más reciente.
+  if (Array.isArray(incoming.days) && incoming.days.length) {
+    const list = new Map((db.days || []).map((day) => [day.date, day]));
+    for (const day of incoming.days) {
+      const existing = list.get(day.date);
+      if (!existing || Date.parse(day.updatedAt) > Date.parse(existing.updatedAt)) {
+        list.set(day.date, day);
+      }
+    }
+    db.days = Array.from(list.values()).sort((a, b) => a.date.localeCompare(b.date));
+  }
+
   const merged = Array.from(map.values());
   db.entries = merged.filter((record) => !record.lunch);
   db.blocks = merged.filter((record) => record.lunch);

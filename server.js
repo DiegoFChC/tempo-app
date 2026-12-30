@@ -70,6 +70,7 @@ function emptyDB() {
     tags: [],
     records: [],
     recurring: null,
+    days: [],
     activeTimer: null,
     createdAt: nowISO(),
     updatedAt: nowISO(),
@@ -108,6 +109,7 @@ function normalizeDB(raw) {
       themes: list(raw.themes),
       tags: list(raw.tags),
       records: list(raw.records),
+      days: list(raw.days),
       ...common,
     };
   }

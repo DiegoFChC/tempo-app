@@ -14,6 +14,7 @@ const ICONS = {
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>',
+  flag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>',
   chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
 };
 
@@ -52,15 +53,42 @@ function renderStats() {
   if (document.activeElement !== goal) goal.value = S.getState().goalHours;
   $("statWeek").textContent = U.formatDuration(week);
   $("statAvg").textContent = average ? U.formatDuration(average) : "—";
+  const month = U.todayISO().slice(0, 8);
+  const overtime = S.overtimeBetween(`${month}01`, `${month}31`);
+  $("statOvertime").textContent = overtime ? U.formatDuration(overtime) : "—";
 }
 
-function goalNote(total) {
-  const { goalHours } = S.getState();
-  const diff = Math.round(goalHours * 60 - total / 60);
-  if (!diff) return `meta de ${U.formatDuration(goalHours * 3600)} completa`;
+// Lo que falta o sobra contra lo esperado ese día (la meta, la jornada
+// parcial, o nada si es fin de semana o no laborable).
+function goalText(total, expected, day) {
+  if (!expected) return day && day.kind === "off" ? "no laborable" : "fin de semana";
+  const diff = Math.round(expected / 60 - total / 60);
+  const goal = day && day.kind === "partial" ? "jornada" : "meta";
+  if (!diff) return `${goal} de ${U.formatDuration(expected)} completa`;
   return diff > 0
     ? `faltan ${U.formatDuration(diff * 60)}`
-    : `${U.formatDuration(-diff * 60)} sobre la meta`;
+    : `${U.formatDuration(-diff * 60)} sobre la ${goal}`;
+}
+
+function goalNote(total, date = U.todayISO()) {
+  return goalText(total, S.expectedSeconds(date), S.getDay(date));
+}
+
+// Etiquetas de la marca del día: jornada parcial, no laborable y horas extra.
+function dayMarks(day) {
+  if (!day) return "";
+  const marks = [];
+  if (day.kind === "off") {
+    marks.push(`<span class="day-mark day-mark--off">No laborable${day.reason ? ` · ${U.escapeHTML(day.reason)}` : ""}</span>`);
+  }
+  if (day.kind === "partial") {
+    marks.push(`<span class="day-mark">Jornada ${C.formatRange(day.start, day.end)} · ${U.escapeHTML(day.reason)}</span>`);
+  }
+  for (const item of day.overtime) {
+    const length = U.formatDuration((U.timeToMinutes(item.end) - U.timeToMinutes(item.start)) * 60);
+    marks.push(`<span class="day-mark day-mark--extra">+${length} extra · ${C.formatRange(item.start, item.end)} · ${U.escapeHTML(item.reason)}</span>`);
+  }
+  return `<div class="day-marks">${marks.join("")}</div>`;
 }
 
 function entryLabel(entry) {
@@ -76,17 +104,33 @@ function conflictText([a, b]) {
   return `${entryRange(a)} (${entryLabel(a)}) se cruza con ${entryRange(b)} (${entryLabel(b)})`;
 }
 
+// Lo escrito en el buscador sin Enter no se pisa al repintar: solo cambia
+// cuando cambia la búsqueda aplicada (por ejemplo, al quitar filtros).
+let shownQuery = "";
+
 function renderFilterState() {
   const { filters } = S.getState();
   const search = $("searchInput");
 
-  if (search.value !== filters.query) search.value = filters.query;
+  if (filters.query !== shownQuery) {
+    shownQuery = filters.query;
+    search.value = filters.query;
+  }
 
   document.querySelectorAll("#rangeChips .chip").forEach((button) => {
     const active = button.dataset.range === filters.range;
     button.classList.toggle("is-active", active);
     button.setAttribute("aria-pressed", active ? "true" : "false");
   });
+
+  const custom = filters.range === "custom";
+  for (const [id, value] of [["fromDate", filters.from], ["toDate", filters.to]]) {
+    const input = $(id);
+    if (document.activeElement !== input) input.value = custom ? value : "";
+  }
+  $("dateFilter").classList.toggle("is-active", custom);
+
+  $("clearFilters").hidden = !(filters.query || filters.general !== "all" || filters.tag !== "all" || custom);
 }
 
 function renderThemeFilter() {
@@ -101,6 +145,21 @@ function renderThemeFilter() {
       .join("");
 
   select.value = filters.general;
+
+  // Etiquetas generales primero y luego los tickets (ABC-123), como en el selector.
+  const tags = S.getThemeNames().tags;
+  const group = (label, list) =>
+    list.length
+      ? `<optgroup label="${label}">${list
+          .map((tag) => `<option value="${U.escapeHTML(tag)}">${U.escapeHTML(tag)}</option>`)
+          .join("")}</optgroup>`
+      : "";
+  const tagSelect = $("tagFilter");
+  tagSelect.innerHTML =
+    '<option value="all">Todas las etiquetas</option>' +
+    group("Etiquetas", tags.filter((tag) => !U.isTicket(tag))) +
+    group("Tickets", tags.filter((tag) => U.isTicket(tag)));
+  tagSelect.value = filters.tag;
 }
 
 function renderDataLists() {
@@ -119,7 +178,7 @@ function renderThemes() {
   const { filters } = S.getState();
   const items = S.themeBreakdown(S.filteredEntries());
 
-  $("themeRange").textContent = S.rangeLabel(filters.range);
+  $("themeRange").textContent = S.rangeLabel(filters.range, filters);
 
   if (!items.length) {
     $("themeBreakdown").innerHTML =
@@ -180,6 +239,7 @@ function renderLog() {
   const total = U.sumDurations(entries);
   const groups = S.groupEntries(entries, { groupSameDay });
   addCoveredBlocks(groups);
+  addMarkedDays(groups);
   const visibleCount = groups.reduce((sum, group) => sum + group.entries.length, 0);
 
   const toggle = $("groupSameToggle");
@@ -244,12 +304,29 @@ function toggleDescription(p) {
   markClamped(p.parentElement);
 }
 
+// Días marcados sin registros (un festivo, por ejemplo) también se ven.
+function addMarkedDays(groups) {
+  if (!isWholeDay()) return;
+
+  const { from, to } = S.rangeBounds();
+  const dates = new Set(groups.map((group) => group.date));
+  const missing = S.getDays().filter(
+    (day) => !dates.has(day.date) && (!from || day.date >= from) && (!to || day.date <= to)
+  );
+  if (!missing.length) return;
+
+  for (const day of missing) {
+    groups.push({ date: day.date, entries: [], rawCount: 0, total: 0, groupedCount: 0 });
+  }
+  groups.sort((a, b) => b.date.localeCompare(a.date));
+}
+
 // Un bloque sin ningún hueco no tiene entradas: hay que mostrarlo para poder editarlo.
 function addCoveredBlocks(groups) {
-  const { db, filters } = S.getState();
-  if (filters.query.trim() || filters.general !== "all") return;
+  const { db } = S.getState();
+  if (!isWholeDay()) return;
 
-  const from = S.rangeStart(filters.range);
+  const { from } = S.rangeBounds();
   const used = new Set(db.entries.map((entry) => entry.blockId));
 
   for (const block of db.blocks) {
@@ -318,7 +395,7 @@ function emptyState() {
 // Con filtros activos el total del día es parcial y no se compara con la meta.
 function isWholeDay() {
   const { filters } = S.getState();
-  return !filters.query.trim() && filters.general === "all";
+  return !filters.query.trim() && filters.general === "all" && filters.tag === "all";
 }
 
 function daySection(group, grouped) {
@@ -337,9 +414,11 @@ function daySection(group, grouped) {
           </div>
           <div class="day__total">
             <strong>${U.formatDuration(group.total)}</strong>
-            <span>${U.pluralize(count, "entrada", "entradas")}${groupedNote}${isWholeDay() ? ` · ${goalNote(group.total)}` : ""}</span>
+            <span>${U.pluralize(count, "entrada", "entradas")}${groupedNote}${isWholeDay() ? ` · ${goalNote(group.total, group.date)}` : ""}</span>
+            <button type="button" class="icon-btn icon-btn--sm" data-action="mark-day" data-date="${group.date}" title="Horas extra, jornada parcial o festivo" aria-label="Marcar el ${U.escapeHTML(info.title)}: horas extra, jornada parcial o festivo">${ICONS.flag}</button>
           </div>
         </header>
+        ${dayMarks(S.getDay(group.date))}
         ${dayNotices(group)}
         <div class="day__entries">
           ${group.entries.map((entry) => entryRow(entry, grouped)).join("")}
@@ -496,4 +575,4 @@ function renderSaveNote() {
     : "Sin conexión con el servidor · revisa el contenedor";
 }
 
-export const Render = { all, ICONS, goalNote, entryLabel, entryRange, conflictText, markClamped, toggleDescription, showMore };
+export const Render = { all, ICONS, goalNote, goalText, dayMarks, entryLabel, entryRange, conflictText, markClamped, toggleDescription, showMore };

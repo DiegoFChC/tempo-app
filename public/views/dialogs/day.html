@@ -1,0 +1,61 @@
+  <dialog id="dayDialog" class="dialog dialog--day">
+    <form id="dayForm" novalidate>
+      <header class="dialog__head">
+        <div>
+          <h2>Marcar día</h2>
+          <p>Horas extra, jornada parcial o un día que no se trabajó, con su motivo.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+
+      <div class="dialog__body day-form">
+        <label class="field day-form__date">
+          <span class="field__label">Fecha</span>
+          <input class="input" type="date" id="dDate" required>
+        </label>
+
+        <fieldset class="day-kinds">
+          <legend class="field__label">¿Cómo fue la jornada?</legend>
+          <label class="day-kind"><input type="radio" name="dayKind" value="normal" checked><span>Normal</span></label>
+          <label class="day-kind"><input type="radio" name="dayKind" value="partial"><span>Solo una parte</span></label>
+          <label class="day-kind"><input type="radio" name="dayKind" value="off"><span>No se trabajó</span></label>
+        </fieldset>
+
+        <div class="form-grid form-grid--themes" id="dayRange" hidden>
+          <label class="field">
+            <span class="field__label">Desde</span>
+            <input class="input input--time" type="text" id="dStart" placeholder="8:00 AM" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span class="field__label">Hasta</span>
+            <input class="input input--time" type="text" id="dEnd" placeholder="12:00 PM" autocomplete="off" spellcheck="false">
+          </label>
+        </div>
+
+        <label class="field" id="dayReasonField" hidden>
+          <span class="field__label" id="dayReasonLabel">Por qué</span>
+          <input class="input" type="text" id="dReason" maxlength="500" autocomplete="off">
+        </label>
+
+        <div class="day-overtime">
+          <div class="day-overtime__head">
+            <h3>Horas extra</h3>
+            <button type="button" class="btn btn--soft btn--sm" id="dayAddOvertime">Agregar hora extra</button>
+          </div>
+          <ul class="day-overtime__list" id="dayOvertime"></ul>
+        </div>
+
+        <p class="form-error" id="dayError" role="alert"></p>
+      </div>
+
+      <footer class="dialog__foot">
+        <button type="button" class="btn btn--danger-ghost btn--sm" id="dayClearBtn">Quitar marcas</button>
+        <div class="dialog__actions">
+          <button type="button" class="btn btn--ghost" data-close-dialog>Cancelar</button>
+          <button type="submit" class="btn btn--primary">Guardar</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>

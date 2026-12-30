@@ -5,12 +5,14 @@
 import { Paste } from "../../core/paste.js";
 import { Prompt } from "../../core/prompt.js";
 import { Utils as U } from "../../core/utils.js";
+import { Days } from "../../data/days.js";
 import { State as S } from "../../data/state.js";
 import { Form } from "../form.js";
 import { Render } from "../render.js";
+import { UI } from "../ui.js";
 
 const { savedToast, ensureVisible } = Form;
-const { entryRange, entryLabel, conflictText, goalNote } = Render;
+const { entryRange, entryLabel, conflictText, goalText, dayMarks } = Render;
 
 const $ = (id) => document.getElementById(id);
 
@@ -34,20 +36,34 @@ function readPaste() {
     item.tags = item.tags.map((tag) => known(names.tags, tag));
   }
 
-  return { parsed, result: parsed.items.length ? S.simulate(parsed.items) : null };
+  // Las marcas del día se suman a las que ya tiene; si chocan, es un problema más.
+  const marks = parsed.days.length ? S.previewDayMarks(parsed.days) : null;
+  if (marks && marks.problems.length) {
+    parsed.problems = parsed.problems.concat(marks.problems).sort((a, b) => a.line - b.line);
+  }
+
+  return {
+    parsed,
+    result: parsed.items.length ? S.simulate(parsed.items) : null,
+    days: marks ? marks.days : S.getDays(),
+  };
+}
+
+function saveLabel(parsed, result) {
+  const parts = [];
+  if (parsed.items.length) parts.push(U.pluralize(parsed.items.length, "registro", "registros"));
+  if (parsed.days.length) parts.push(U.pluralize(parsed.days.length, "marca", "marcas"));
+  if (!parts.length) return "Guardar";
+  return result && result.conflicts.length ? "Guardar con cruces" : `Guardar ${parts.join(" y ")}`;
 }
 
 function refreshPaste() {
-  const { parsed, result } = readPaste();
+  const { parsed, result, days } = readPaste();
   const button = $("pasteSaveBtn");
 
-  renderPreview($("pastePreview"), parsed, result);
-  button.disabled = !result || parsed.problems.length > 0;
-  button.textContent = !parsed.items.length
-    ? "Guardar"
-    : result && result.conflicts.length
-      ? "Guardar con cruces"
-      : `Guardar ${U.pluralize(parsed.items.length, "registro", "registros")}`;
+  renderPreview($("pastePreview"), parsed, result, days);
+  button.disabled = (!parsed.items.length && !parsed.days.length) || parsed.problems.length > 0;
+  button.textContent = saveLabel(parsed, result);
 }
 
 function promptText() {
@@ -118,43 +134,52 @@ function init() {
   $("pasteForm").addEventListener("submit", (event) => {
     event.preventDefault();
     const { parsed } = readPaste();
-    if (!parsed.items.length || parsed.problems.length) return;
-    if (!S.saveItems(parsed.items)) return;
+    if ((!parsed.items.length && !parsed.days.length) || parsed.problems.length) return;
+    if (parsed.items.length && !S.saveItems(parsed.items)) return;
+    S.saveDayMarks(parsed.days);
 
     dialog.close();
     $("pasteInput").value = "";
-    savedToast(`${U.pluralize(parsed.items.length, "registro guardado", "registros guardados")}.`);
-    ensureVisible(parsed.items.map((item) => item.date).sort()[0]);
+    const marks = parsed.days.length ? U.pluralize(parsed.days.length, "marca de día", "marcas de día") : "";
+    if (parsed.items.length) {
+      savedToast(`${U.pluralize(parsed.items.length, "registro guardado", "registros guardados")}${marks ? ` y ${marks}` : ""}.`);
+    } else {
+      UI.toast(`${U.capitalize(marks)} ${parsed.days.length === 1 ? "guardada" : "guardadas"}.`, "success");
+    }
+    ensureVisible(parsed.items.concat(parsed.days).map((item) => item.date).sort()[0]);
   });
 }
 
 // Vista previa del texto pegado: cómo queda cada día completo.
-function renderPreview(host, parsed, result) {
+function renderPreview(host, parsed, result, dayList) {
   const problems = parsed.problems
     .map((item) => `<li>Línea ${item.line}: ${U.escapeHTML(item.message)}</li>`)
     .join("");
   const conflicts = result
     ? result.conflicts.map((pair) => `<li>${U.escapeHTML(conflictText(pair))}</li>`).join("")
     : "";
-  const dates = Array.from(new Set(parsed.items.map((item) => item.date))).sort();
+  const dates = Array.from(new Set(parsed.items.concat(parsed.days).map((item) => item.date))).sort();
 
-  const days = result
-    ? dates
-        .map((date) => {
-          const entries = result.entries
-            .filter((entry) => entry.date === date)
-            .sort((a, b) => a.start.localeCompare(b.start));
-          const total = U.sumDurations(entries);
-          const rows = entries
-            .map((entry) => {
-              const isNew = result.own.includes(entry);
-              return `<li class="${isNew ? "is-new" : ""}"><span>${entryRange(entry)}</span><span>${U.escapeHTML([entry.generalTheme, entryLabel(entry)].join(" · "))}${isNew ? "" : " (ya registrada)"}</span></li>`;
-            })
-            .join("");
-          return `<section><h3>${U.escapeHTML(U.formatLongDate(date))}<span>${U.formatDuration(total)} · ${goalNote(total)}</span></h3><ul class="paste-rows">${rows}</ul></section>`;
+  // Sin registros nuevos (solo marcas), el día se ve con lo que ya tiene.
+  const allEntries = result ? result.entries : S.getState().db.entries;
+  const preview = { days: dayList };
+  const days = dates
+    .map((date) => {
+      const entries = allEntries
+        .filter((entry) => entry.date === date)
+        .sort((a, b) => a.start.localeCompare(b.start));
+      const total = U.sumDurations(entries);
+      const day = Days.find(preview, date);
+      const goal = goalText(total, Days.expectedSeconds(preview, date, S.getState().goalHours), day);
+      const rows = entries
+        .map((entry) => {
+          const isNew = Boolean(result) && result.own.includes(entry);
+          return `<li class="${isNew ? "is-new" : ""}"><span>${entryRange(entry)}</span><span>${U.escapeHTML([entry.generalTheme, entryLabel(entry)].join(" · "))}${isNew ? "" : " (ya registrada)"}</span></li>`;
         })
-        .join("")
-    : "";
+        .join("");
+      return `<section><h3>${U.escapeHTML(U.formatLongDate(date))}<span>${U.formatDuration(total)} · ${goal}</span></h3>${dayMarks(day)}${rows ? `<ul class="paste-rows">${rows}</ul>` : ""}</section>`;
+    })
+    .join("");
 
   host.innerHTML =
     (problems ? `<ul class="paste-problems">${problems}</ul>` : "") +

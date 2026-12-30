@@ -4,6 +4,7 @@
 
 import { Schedule as C } from "../core/schedule.js";
 import { Utils as U } from "../core/utils.js";
+import { Days } from "./days.js";
 import { Registry } from "./registry.js";
 
 const DB_VERSION = 3;
@@ -25,6 +26,7 @@ function emptyDB() {
     entries: [],
     blocks: [],
     recurring: null, // null: aún no se configuraron tareas repetidas
+    days: [], // marcas de día: jornada parcial, no laborable, horas extra
     activeTimer: null,
     createdAt: nowISO(),
     updatedAt: nowISO(),
@@ -210,6 +212,7 @@ function build(raw, base, registry, records) {
     recurring: Array.isArray(records.recurring)
       ? records.recurring.map((item) => normalizeRecurring(item, base.createdAt)).filter(Boolean)
       : null,
+    days: Days.normalizeList(raw.days, base.createdAt),
     activeTimer: normalizeActiveTimer(records.activeTimer),
     createdAt: isoOr(raw.createdAt, base.createdAt),
     updatedAt: isoOr(raw.updatedAt, base.updatedAt),
@@ -375,6 +378,7 @@ function toFile(source) {
     tags: db.registry.tags.map(item()),
     records: entries.concat(blocks).sort(order),
     recurring: db.recurring ? db.recurring.map(refs) : null,
+    days: (db.days || []).map((day) => ({ ...day, overtime: day.overtime.map((item) => ({ ...item })) })),
     activeTimer: db.activeTimer ? refs(db.activeTimer) : null,
     createdAt: db.createdAt,
     updatedAt: db.updatedAt,
@@ -466,6 +470,7 @@ function sliceDB(db, period = {}) {
 
   copy.entries = copy.entries.filter(inside);
   copy.blocks = copy.blocks.filter(inside);
+  copy.days = (copy.days || []).filter(inside);
   if (from || to) copy.activeTimer = null;
   return Registry.sync(copy);
 }
