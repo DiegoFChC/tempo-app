@@ -55,7 +55,7 @@ async function init() {
   globalThis.addEventListener("tempo:storage-error", () => {
     DataDialogs.renderSyncStatus();
     UI.toast(
-      "No se pudo guardar en el servidor. Revisa la conexión y vuelve a intentar.",
+      "No se pudo guardar en el servidor. Tus cambios se guardarán solos cuando vuelva; no cierres esta pestaña.",
       "error",
       7000
     );
@@ -167,6 +167,7 @@ function bindLog() {
     if (action === "make-flex") Edit.open(button.dataset.id, true);
     if (action === "delete") Edit.confirmDelete(button.dataset.id);
     if (action === "reset-filters") S.resetFilters();
+    if (action === "show-more") R.showMore();
   });
 }
 
@@ -194,6 +195,11 @@ function bindKeyboard() {
 }
 
 function bindServerSync() {
+  // Avisa antes de cerrar si hay cambios que el servidor aún no tiene.
+  globalThis.addEventListener("beforeunload", (event) => {
+    if (S.hasUnsaved()) event.preventDefault();
+  });
+
   // Refresca al volver a la pestaña (por si se editó desde otro navegador/dispositivo).
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") S.reload();

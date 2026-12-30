@@ -3,13 +3,49 @@
 const http = require("http");
 const fs = require("fs");
 const fsp = require("fs/promises");
+const net = require("net");
 const path = require("path");
-const { randomUUID } = require("crypto");
+const zlib = require("zlib");
+const { promisify } = require("util");
+const { createHash, randomUUID } = require("crypto");
 
 const PORT = Number(process.env.PORT || 43871);
+// Solo se atiende a este equipo. Dentro de Docker hay que escuchar en todas las
+// interfaces; ahí el acceso lo limita el puerto de docker-compose.yml.
+const HOST = process.env.HOST || (fs.existsSync("/.dockerenv") ? "0.0.0.0" : "127.0.0.1");
 const DATA_PATH = process.env.DATA_PATH || path.join(__dirname, "data", "tempo.json");
+const BACKUP_DIR = path.join(path.dirname(DATA_PATH), "backups");
+const BACKUPS_KEPT = 7;
 const PUBLIC_DIR = path.join(__dirname, "public");
-const MAX_BODY_BYTES = 8 * 1024 * 1024;
+// Tope de lo que se puede guardar de una vez (la base completa): unos 65.000
+// registros. Evita que una petición enorme agote la memoria.
+const MAX_BODY_BYTES = 32 * 1024 * 1024;
+const MIN_GZIP_BYTES = 1024;
+const gzip = promisify(zlib.gzip);
+
+// Dominios extra por los que se puede entrar, separados por comas.
+const EXTRA_HOSTS = (process.env.TEMPO_HOSTS || "")
+  .split(",")
+  .map((name) => name.trim().toLowerCase())
+  .filter(Boolean);
+
+const SECURITY_HEADERS = {
+  // Solo código propio. Los estilos en línea dan el color de cada tema.
+  "Content-Security-Policy": [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src https://fonts.gstatic.com",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+  ].join("; "),
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+};
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -102,30 +138,94 @@ async function backupLegacy(db) {
   } catch {}
 }
 
+// Antes del primer guardado de cada día copia los datos como estaban, y deja
+// las últimas copias. Si falla, avisa en la consola pero no impide guardar.
+async function backupDaily(raw) {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const name = `tempo-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.json`;
+
+  try {
+    await fsp.mkdir(BACKUP_DIR, { recursive: true });
+    const isBackup = (file) => /^tempo-\d{4}-\d{2}-\d{2}\.json$/.test(file);
+    const existing = (await fsp.readdir(BACKUP_DIR)).filter(isBackup);
+    if (existing.includes(name)) return;
+
+    await atomicWrite(path.join(BACKUP_DIR, name), raw);
+    const old = existing.concat(name).sort().slice(0, -BACKUPS_KEPT);
+    for (const file of old) await fsp.rm(path.join(BACKUP_DIR, file), { force: true });
+  } catch (error) {
+    console.error("No se pudo hacer la copia diaria:", error);
+  }
+}
+
 async function ensureDataFile() {
   await fsp.mkdir(path.dirname(DATA_PATH), { recursive: true });
   try {
     await fsp.access(DATA_PATH, fs.constants.F_OK);
-  } catch {
+  } catch (error) {
+    // Solo se crea si no existe: con otro error el archivo puede estar ahí.
+    if (error.code !== "ENOENT") throw error;
     await atomicWrite(DATA_PATH, JSON.stringify(emptyDB(), null, 2));
   }
 }
 
-async function readDB() {
-  await ensureDataFile();
+function httpError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+// Si no se puede leer, responde con error y no toca el archivo: puede ser un
+// bloqueo pasajero, y reemplazarlo borraría los datos.
+async function readRaw() {
   try {
-    const raw = await fsp.readFile(DATA_PATH, "utf8");
-    return normalizeDB(JSON.parse(raw));
+    await ensureDataFile();
+    return await fsp.readFile(DATA_PATH, "utf8");
   } catch (error) {
-    // If file is corrupt, preserve a backup and start fresh.
-    const backup = `${DATA_PATH}.corrupt-${Date.now()}`;
-    try {
-      await fsp.copyFile(DATA_PATH, backup);
-    } catch {}
-    const fresh = emptyDB();
-    await atomicWrite(DATA_PATH, JSON.stringify(fresh, null, 2));
-    return fresh;
+    console.error("No se pudo leer el archivo de datos:", error);
+    throw httpError(503, "No se pudo leer el archivo de datos. No se cambió nada; vuelve a intentar.");
   }
+}
+
+function parseDB(raw) {
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {}
+  if (!isObject(parsed)) {
+    console.error(`El archivo de datos está dañado: ${DATA_PATH}`);
+    throw httpError(500, "El archivo de datos está dañado. No se cambió nada: repáralo o reemplázalo por un respaldo.");
+  }
+  return normalizeDB(parsed);
+}
+
+// Identifica un contenido exacto.
+function etagOf(raw) {
+  return `"${createHash("sha256").update(raw).digest("hex")}"`;
+}
+
+// Los guardados van de a uno: revisar la versión y escribir no se mezclan.
+let writing = Promise.resolve();
+
+function saveDB(db, expected) {
+  const result = writing.then(async () => {
+    const raw = await readRaw();
+    parseDB(raw); // si está dañado, no se escribe encima
+    const content = JSON.stringify(db, null, 2);
+    // Un reintento de algo que ya quedó guardado también está bien.
+    if (content !== raw) {
+      if (expected !== etagOf(raw)) {
+        throw httpError(409, "Los datos cambiaron desde otra pestaña o dispositivo.");
+      }
+      await backupLegacy(db);
+      await backupDaily(raw);
+      await atomicWrite(DATA_PATH, content);
+    }
+    return etagOf(content);
+  });
+  writing = result.catch(() => {});
+  return result;
 }
 
 async function atomicWrite(filePath, content) {
@@ -135,23 +235,46 @@ async function atomicWrite(filePath, content) {
   await fsp.rename(tmp, filePath);
 }
 
-function sendJSON(res, status, data) {
-  const body = JSON.stringify(data);
-  res.writeHead(status, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Content-Length": Buffer.byteLength(body),
-    "Cache-Control": "no-store",
-  });
+// Envía la respuesta, comprimida si el navegador lo acepta.
+async function send(res, status, type, content, headers = {}) {
+  let body = Buffer.from(content);
+  const all = { "Content-Type": type, "Cache-Control": "no-store", ...headers };
+
+  if (body.length >= MIN_GZIP_BYTES && /^(text|application)\//.test(type)) {
+    all.Vary = "Accept-Encoding";
+    if (/\bgzip\b/.test(res.req.headers["accept-encoding"] || "")) {
+      body = await gzip(body);
+      all["Content-Encoding"] = "gzip";
+    }
+  }
+
+  res.writeHead(status, { ...all, "Content-Length": body.length });
   res.end(body);
 }
 
+function sendJSON(res, status, data, headers) {
+  return send(res, status, MIME[".json"], JSON.stringify(data), headers);
+}
+
 function sendText(res, status, text) {
-  res.writeHead(status, {
-    "Content-Type": "text/plain; charset=utf-8",
-    "Content-Length": Buffer.byteLength(text),
-    "Cache-Control": "no-store",
-  });
-  res.end(text);
+  return send(res, status, MIME[".txt"], text);
+}
+
+// El navegador ya tiene esta versión: se responde sin volver a mandarla.
+function sentNotModified(res, etag) {
+  if (res.req.headers["if-none-match"] !== etag) return false;
+  res.writeHead(304, { ETag: etag, "Cache-Control": "no-cache" });
+  res.end();
+  return true;
+}
+
+// Una web ajena puede apuntar su dominio a este equipo para leer los datos
+// desde el navegador. Se aceptan IPs, nombres de la red local (sin punto o
+// .local) y los dominios de TEMPO_HOSTS.
+function isAllowedHost(header) {
+  const name = String(header || "").toLowerCase().replace(/:\d+$/, "").replace(/^\[(.*)\]$/, "$1");
+  if (!name) return false;
+  return net.isIP(name) > 0 || !name.includes(".") || name.endsWith(".local") || EXTRA_HOSTS.includes(name);
 }
 
 async function readBody(req) {
@@ -161,7 +284,7 @@ async function readBody(req) {
   for await (const chunk of req) {
     total += chunk.length;
     if (total > MAX_BODY_BYTES) {
-      const error = new Error("Payload too large");
+      const error = new Error("Los datos superan el tamaño máximo (32 MB).");
       error.status = 413;
       throw error;
     }
@@ -172,7 +295,12 @@ async function readBody(req) {
 }
 
 function safeStaticPath(urlPath) {
-  const decoded = decodeURIComponent(urlPath.split("?")[0]);
+  let decoded;
+  try {
+    decoded = decodeURIComponent(urlPath.split("?")[0]);
+  } catch {
+    throw httpError(400, "Dirección no válida.");
+  }
   const relative = decoded === "/" ? "/index.html" : decoded;
   const resolved = path.resolve(PUBLIC_DIR, `.${relative}`);
   if (!resolved.startsWith(PUBLIC_DIR + path.sep) && resolved !== PUBLIC_DIR) return null;
@@ -181,7 +309,8 @@ function safeStaticPath(urlPath) {
 
 // La página se arma por partes: cada línea <!-- include views/... --> se
 // reemplaza por ese archivo de public/ (que a su vez puede incluir otros).
-const INCLUDE = /^[ \t]*<!-- include ([\w./-]+) -->\n/m;
+// En Windows git puede dejar los archivos con finales de línea \r\n.
+const INCLUDE = /^[ \t]*<!-- include ([\w./-]+) -->\r?\n/m;
 
 async function renderHTML(filePath, depth = 0) {
   if (depth > 5) throw new Error("Demasiados include anidados.");
@@ -222,13 +351,7 @@ async function serveStatic(req, res) {
       return sendText(res, 404, "Not found");
     }
     try {
-      const html = Buffer.from(await renderHTML(target), "utf8");
-      res.writeHead(200, {
-        "Content-Type": MIME[ext],
-        "Content-Length": html.length,
-        "Cache-Control": "no-store",
-      });
-      return res.end(html);
+      return await send(res, 200, MIME[ext], await renderHTML(target));
     } catch (error) {
       console.error("No se pudo armar la página:", error.message);
       return sendText(res, 500, `No se pudo armar la página: ${error.message}`);
@@ -237,31 +360,40 @@ async function serveStatic(req, res) {
 
   try {
     const data = await fsp.readFile(target);
-    res.writeHead(200, {
-      "Content-Type": MIME[ext] || "application/octet-stream",
-      "Content-Length": data.length,
-      "Cache-Control": ext === ".html" ? "no-store" : "no-cache",
-    });
-    res.end(data);
+    const etag = etagOf(data);
+    if (sentNotModified(res, etag)) return;
+    await send(res, 200, MIME[ext] || "application/octet-stream", data, { ETag: etag, "Cache-Control": "no-cache" });
   } catch {
     return sendText(res, 404, "Not found");
   }
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
-
   try {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+    if (!isAllowedHost(req.headers.host)) {
+      return await sendText(res, 403, "Dominio no permitido. Agrégalo en TEMPO_HOSTS (ver el README).");
+    }
+
+    const url = { pathname: (req.url || "/").split("?")[0] };
+
     if (req.method === "GET" && url.pathname === "/api/health") {
       return sendJSON(res, 200, { ok: true });
     }
 
     if (req.method === "GET" && url.pathname === "/api/db") {
-      const db = await readDB();
-      return sendJSON(res, 200, db);
+      const raw = await readRaw();
+      const etag = etagOf(raw);
+      if (sentNotModified(res, etag)) return;
+      return await sendJSON(res, 200, parseDB(raw), { ETag: etag });
     }
 
     if (req.method === "PUT" && url.pathname === "/api/db") {
+      const expected = req.headers["if-match"];
+      if (!expected) {
+        return sendJSON(res, 428, { error: "Falta If-Match con el ETag de GET /api/db. Recarga la página." });
+      }
+
       const raw = await readBody(req);
       let parsed;
       try {
@@ -272,10 +404,8 @@ const server = http.createServer(async (req, res) => {
 
       const db = normalizeDB(parsed);
       if (!db.updatedAt) db.updatedAt = nowISO();
-      await ensureDataFile();
-      await backupLegacy(db);
-      await atomicWrite(DATA_PATH, JSON.stringify(db, null, 2));
-      return sendJSON(res, 200, { ok: true, updatedAt: db.updatedAt });
+      const etag = await saveDB(db, expected);
+      return sendJSON(res, 200, { ok: true, updatedAt: db.updatedAt }, { ETag: etag });
     }
 
     if (url.pathname.startsWith("/api/")) {
@@ -286,14 +416,15 @@ const server = http.createServer(async (req, res) => {
       return sendText(res, 405, "Method not allowed");
     }
 
-    return serveStatic(req, res);
+    // Con await, sus errores llegan al catch en vez de tumbar el servidor.
+    return await serveStatic(req, res);
   } catch (error) {
     const status = error.status || 500;
     return sendJSON(res, status, { error: error.message || "Server error" });
   }
 });
 
-module.exports = { renderHTML };
+module.exports = { renderHTML, server };
 
 // Al importarlo (pruebas) no arranca el servidor.
 if (require.main === module) startServer();
@@ -301,7 +432,7 @@ if (require.main === module) startServer();
 function startServer() {
   ensureDataFile()
     .then(() => {
-      server.listen(PORT, "0.0.0.0", () => {
+      server.listen(PORT, HOST, () => {
         console.log(`Tempo running on http://localhost:${PORT}`);
         console.log(`Data file: ${DATA_PATH}`);
       });

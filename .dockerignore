@@ -1,0 +1,6 @@
+# Solo entra lo que usa la app: así los datos personales nunca llegan a la imagen.
+*
+!package.json
+!server.js
+!watch.js
+!public

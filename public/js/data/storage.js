@@ -381,37 +381,53 @@ function toFile(source) {
   };
 }
 
-async function load() {
+// Devuelve { ok, db, etag }. etag identifica la versión leída: hay que
+// mandarla al guardar. Sin servidor, db es una base vacía y ok es false.
+// Con known (un etag), si nada cambió responde { ok, unchanged } sin descargar.
+async function load(known) {
   try {
-    const res = await fetch(API_URL, { headers: { Accept: "application/json" }, cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const headers = { Accept: "application/json", ...(known ? { "If-None-Match": known } : {}) };
+    const res = await fetch(API_URL, { headers, cache: "no-store" });
+    if (known && res.status === 304) {
+      available = true;
+      return { ok: true, unchanged: true };
+    }
+    if (!res.ok) throw new Error(await errorMessage(res));
     const raw = await res.json();
     available = true;
-    return normalizeDB(raw);
+    return { ok: true, db: normalizeDB(raw), etag: etagOf(res) };
   } catch (error) {
     available = false;
     console.warn("Tempo: no se pudo cargar desde el servidor.", error);
-    return emptyDB();
+    return { ok: false, db: emptyDB(), etag: null };
   }
 }
 
-async function save(db) {
+function etagOf(res) {
+  return (res.headers && res.headers.get("ETag")) || "";
+}
+
+async function errorMessage(res) {
+  try {
+    const data = await res.json();
+    if (data && data.error) return data.error;
+  } catch {}
+  return `HTTP ${res.status}`;
+}
+
+// file: la base en formato de archivo (toFile). Si otra pestaña guardó
+// después de etag, no se escribe nada y responde reason: "conflict".
+async function save(file, etag) {
   try {
     const res = await fetch(API_URL, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(toFile(db)),
+      headers: { "Content-Type": "application/json", "If-Match": etag },
+      body: JSON.stringify(file),
     });
-    if (!res.ok) {
-      let msg = `HTTP ${res.status}`;
-      try {
-        const data = await res.json();
-        if (data && data.error) msg = data.error;
-      } catch {}
-      throw new Error(msg);
-    }
+    if (res.status === 409) return { ok: false, reason: "conflict" };
+    if (!res.ok) throw new Error(await errorMessage(res));
     available = true;
-    return { ok: true };
+    return { ok: true, etag: etagOf(res) };
   } catch (error) {
     available = false;
     console.warn("Tempo: no se pudo guardar en el servidor.", error);

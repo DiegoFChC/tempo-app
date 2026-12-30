@@ -146,8 +146,36 @@ function renderThemes() {
     .join("");
 }
 
+// El registro se pinta por partes: días completos hasta juntar PAGE entradas.
+const PAGE = 100;
+let pageLimit = PAGE;
+let pageFor = "";
+
+function firstDays(groups) {
+  let count = 0;
+  const end = groups.findIndex((group) => (count += group.entries.length) >= pageLimit);
+  return end < 0 ? groups : groups.slice(0, end + 1);
+}
+
+function showMore() {
+  const before = $("dayList").querySelectorAll(".day").length;
+  pageLimit += PAGE;
+  renderLog();
+  // El botón cambió de lugar: el foco sigue en el primer día nuevo.
+  const next = $("dayList").querySelectorAll(".day")[before];
+  if (next) {
+    next.tabIndex = -1;
+    next.focus({ preventScroll: true });
+  }
+}
+
 function renderLog() {
-  const { groupSameDay } = S.getState();
+  const { groupSameDay, filters } = S.getState();
+  const view = JSON.stringify([filters, groupSameDay]);
+  if (view !== pageFor) {
+    pageFor = view;
+    pageLimit = PAGE;
+  }
   const entries = S.filteredEntries();
   const total = U.sumDurations(entries);
   const groups = S.groupEntries(entries, { groupSameDay });
@@ -166,7 +194,13 @@ function renderLog() {
     return;
   }
 
-  $("dayList").innerHTML = groups.map((group) => daySection(group, groupSameDay)).join("");
+  const visible = firstDays(groups);
+  const rest = groups.length - visible.length;
+  $("dayList").innerHTML =
+    visible.map((group) => daySection(group, groupSameDay)).join("") +
+    (rest
+      ? `<button type="button" class="btn btn--ghost day-list__more" data-action="show-more">Ver más · ${U.pluralize(rest, "día anterior", "días anteriores")}</button>`
+      : "");
   markClamped();
 }
 
@@ -462,4 +496,4 @@ function renderSaveNote() {
     : "Sin conexión con el servidor · revisa el contenedor";
 }
 
-export const Render = { all, ICONS, goalNote, entryLabel, entryRange, conflictText, markClamped, toggleDescription };
+export const Render = { all, ICONS, goalNote, entryLabel, entryRange, conflictText, markClamped, toggleDescription, showMore };

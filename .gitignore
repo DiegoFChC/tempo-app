@@ -5,3 +5,5 @@ data/*
 # Sistema y dependencias
 .DS_Store
 node_modules/
+.env
+consideraciones.txt

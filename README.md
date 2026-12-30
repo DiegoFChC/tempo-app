@@ -10,7 +10,7 @@ Requiere Docker con Compose:
 docker compose up -d --build
 ```
 
-`--build` hace falta solo la primera vez. El contenedor lee el código de esta carpeta: los cambios en `public/` se ven al recargar la página, y si cambia `server.js` el servidor se reinicia solo (lo hace `watch.js`, que revisa el archivo cada segundo; también funciona al cambiar de rama con git).
+`--build` hace falta solo la primera vez. El contenedor lee el código de esta carpeta: los cambios en `public/` se ven al recargar la página, y si cambia `server.js` o se cae, el servidor se reinicia solo (lo hace `watch.js`, que revisa el archivo cada segundo; también funciona al cambiar de rama con git). Si cambia `watch.js`, hay que correr `docker compose restart`.
 
 Luego abre <http://localhost:43871>.
 
@@ -21,6 +21,43 @@ docker compose down
 ```
 
 Los datos **no se pierden** al detener, reiniciar o recrear el contenedor: viven en el volumen `tempo-data`, montado en `/data/tempo.json` dentro del contenedor.
+
+### Quién puede entrar
+
+Al correrlo en tu PC, Tempo solo se abre desde ese mismo equipo, en <http://localhost:43871>. Cada PC tiene su propio Tempo con sus propios datos.
+
+### Deploy: entrar desde celulares y otros equipos
+
+En el equipo o servidor donde se haga el deploy, Tempo **tiene que permitir la entrada desde celulares y otros dispositivos**. Viene cerrado, así que hay que abrirlo:
+
+1. Crea un archivo `.env` junto a `docker-compose.yml` (no se sube a git) con esta línea:
+
+   ```
+   TEMPO_BIND=0.0.0.0
+   ```
+
+2. Aplica el cambio (`restart` no alcanza):
+
+   ```bash
+   docker compose up -d
+   ```
+
+3. Permite el puerto TCP 43871 en el firewall del equipo.
+4. Desde el celular, en la misma red, abre `http://IP-DEL-EQUIPO:43871`. La IP se ve con `ipconfig` (Windows), `ip addr` (Linux) o en los ajustes de red (Mac).
+
+Si se entra con un dominio (por ejemplo, `tempo.miempresa.com`), agrégalo también al `.env`; varios van separados por comas. Sin eso, Tempo responde "Dominio no permitido". Las IP y los nombres de la red local (`mi-pc`, `mi-mac.local`) ya funcionan.
+
+```
+TEMPO_HOSTS=tempo.miempresa.com
+```
+
+Sin Docker, arranca con la variable `HOST=0.0.0.0` (y `TEMPO_HOSTS` si hace falta) en lugar de los pasos 1 y 2.
+
+**Antes de abrirlo, ten en cuenta:**
+
+- Tempo no tiene usuarios ni contraseña: quien pueda entrar ve y cambia todos los datos. Ábrelo solo en una red de confianza.
+- Todos los que entren a un mismo deploy comparten un solo registro. Si cada persona quiere el suyo, necesita su propio Tempo.
+- **No lo publiques directo en internet.** Para entrar desde fuera de la red, usa una VPN (por ejemplo, Tailscale) o ponlo detrás de un proxy con HTTPS y contraseña.
 
 ### Ejecutar sin Docker
 
@@ -127,6 +164,8 @@ almuerzo 1pm
 - Fecha: `14/12/2026`, `14/12`, `hoy` o `ayer`. Sin fecha se usa la del formulario.
 - Almuerzo (opcional): `almuerzo 12pm`, `almuerzo no`. Sin esa línea es automático.
 
+**Con una IA:** en ese diálogo, **Copiar instrucciones para la IA** copia el formato con tus temas, etiquetas y tareas repetidas. Pégalo en el chat de la IA, cuéntale qué hiciste y pega su respuesta en Tempo.
+
 ## Funcionalidades
 
 - Entradas con fecha, inicio, fin, duración calculada, tema general, tema específico, descripción y **etiquetas opcionales** (palabras clave separadas por comas).
@@ -142,7 +181,8 @@ almuerzo 1pm
 - Biblioteca de temas y etiquetas: guardar, renombrar, eliminar, vaciar y reutilizar. Las etiquetas se guardan por separado y puedes aplicar varias a la vez con un clic.
 - Reutilizar una entrada mantiene su fecha original.
 - Editar y eliminar entradas.
-- Guardado automático en servidor; se recarga al volver a la pestaña.
+- Guardado automático en servidor; se recarga al volver a la pestaña. Si el servidor no responde, los cambios se guardan solos cuando vuelve (sin cerrar la pestaña).
+- Varias pestañas a la vez: si otra guardó antes, se combinan los cambios. Si las dos tocaron el mismo registro, gana el cambio más reciente.
 - Atajos: `Ctrl/Cmd + Enter` guarda entrada, `Enter` en un tema o etiqueta lo guarda en la biblioteca, `Ctrl/Cmd + K` enfoca búsqueda.
 
 ## Estructura
@@ -170,7 +210,8 @@ tempo-app/
         ├── core/              # lógica pura, sin pantalla ni datos guardados
         │   ├── utils.js       # fechas, duraciones, comparar y limpiar nombres
         │   ├── schedule.js    # horas AM/PM, bloques ajustables y cruces
-        │   └── paste.js       # leer registros pegados como texto
+        │   ├── paste.js       # leer registros pegados como texto
+        │   └── prompt.js      # instrucciones para que una IA los escriba
         ├── data/              # la base: reglas, carga y guardado
         │   ├── registry.js    # temas y etiquetas con id (una sola vez cada uno)
         │   ├── storage.js     # formato del archivo, migración, leer y guardar
@@ -180,6 +221,7 @@ tempo-app/
         │   ├── records.js     # entradas, bloques y vista previa al guardar
         │   ├── recurring.js   # tareas repetidas
         │   ├── importer.js    # comparar y combinar al importar
+        │   ├── merge.js       # combinar cambios de varias pestañas al guardar
         │   └── state.js       # estado: guardar, recargar, deshacer, preferencias
         ├── ui/                # pantalla: un archivo por parte
         │   ├── ui.js          # avisos y confirmaciones
@@ -222,10 +264,27 @@ npm test
 ## API
 
 - `GET /api/health` → `{ "ok": true }`
-- `GET /api/db` → documento JSON completo
-- `PUT /api/db` → guarda el documento completo; responde `{ "ok": true, "updatedAt": "..." }`
+- `GET /api/db` → documento JSON completo, con su versión en la cabecera `ETag`
+- `PUT /api/db` → guarda el documento completo; responde `{ "ok": true, "updatedAt": "..." }` y el nuevo `ETag`. Requiere la cabecera `If-Match` con el `ETag` leído: sin ella responde `428`, y si los datos cambiaron desde entonces, `409` sin guardar nada
+
+`GET /api/db` acepta `If-None-Match` con el último `ETag`: si nada cambió, responde `304` sin datos. Las respuestas van comprimidas (gzip) si el navegador lo acepta. El tope por guardado es de 32 MB, unos 65.000 registros.
+
+Si el archivo de datos no se puede leer o está dañado, la API responde con error y no lo modifica.
 
 El frontend usa esos endpoints como única fuente de verdad. Ya no depende de `localStorage` ni de vincular un archivo con el navegador, así que desaparece el problema del watcher/Live Server recargando la página.
+
+## Copias automáticas
+
+Antes del primer guardado de cada día, el servidor copia los datos como estaban en `backups/tempo-AAAA-MM-DD.json`, junto a `tempo.json`, y conserva las últimas 7. Están en el mismo disco: no reemplazan un respaldo en otro lugar.
+
+Para volver a una, con Docker:
+
+```bash
+docker compose exec tempo ls /data/backups
+docker compose exec tempo cp /data/backups/tempo-2026-12-14.json /data/tempo.json
+```
+
+Luego recarga la página. Sin Docker están en `./data/backups/`.
 
 ## Respaldo manual
 
